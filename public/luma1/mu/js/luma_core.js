@@ -69,7 +69,7 @@ function updateStatusBar() {
   de('copy_selection_mu').disabled=!loaded||length>16384||isImporting;
   de('function_picker').disabled=!loaded||isImporting;
   de('editor_undo').disabled=!undoHistory.length||isImporting;de('editor_undo').title=undoHistory.length?'Undo '+undoHistory.at(-1).label:'Nothing to undo';
-  for(const id of SLOT_ORDER){de('clear_slot_'+id).disabled=!bank[id].sampleLength;de('canvas_slot_'+id).parentElement.classList.toggle('selected-slot',id===selectedSlotId);}
+  for(const id of SLOT_ORDER){const clr=de('clear_slot_'+id);if(clr)clr.disabled=!bank[id].sampleLength;const cvs=de('canvas_slot_'+id);if(cvs?.parentElement)cvs.parentElement.classList.toggle('selected-slot',id===selectedSlotId);}
   updateSlotPitchControls();
 }
 function pushUndo(label) {
