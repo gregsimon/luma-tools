@@ -20,8 +20,10 @@ Luma-tools supports two different hardware devices. You can switch between them 
 
 ### Luma-1 Mode
 - **Slots:** 10 voice slots (BASS, SNARE, HIHAT, CLAPS, CABASA, TAMB, TOM, CONGA, COWBELL, RIMSHOT).
-- **Connectivity:** Uses WebMIDI to read and write individual samples or complete banks directly to the hardware, and to read and write the pattern RAM.
+- **Connectivity:** Uses WebMIDI to read and write individual samples or complete banks directly to the hardware, and to read and write patterns.
 - **Sample Editor:** naming samples and banks, bank management, loop playback, zero-crossing snap, sliding the selection (Alt/Option- or Cmd/Ctrl-drag), Duplicate to Fill, and **Luma-Sim** preview (see below).
+- **Loading a sound:** Load Sample asks **Load as** Replace (in place of what's in the editor) or **Add** (after it, as a chop of its own, at the editor's sample rate; Auto Chop turns on and the chops already there stay as they were). The Librarian has an **Add as Chop** button next to Load Sample. Dropping a file: the left quarter inserts it at the beginning, the right quarter appends it, and in the middle the top half replaces and the bottom half adds it as a chop. **Several files at once** (Choose File, Cmd/Ctrl- or Shift-click in the dialog's Google Drive browser, Browse all of Drive, or a drop) load as chops, one each, in the order picked: Add puts them after what's there; Replace (or an empty editor) puts them in its place. Dropping several files: the top half replaces, the bottom half adds.
+- **Auto Chop:** finds the separate sounds in a multisample; click one to select it, drag it to a slot to copy it there, or **drag it along the waveform to move it**: the others close up behind it and make room where it's dropped (a white marker shows where). Double-click splits or joins, and the keys over the waveform are shown there. Turning Auto Chop off selects the whole sound again.
 - **Pattern Editor:** see [Pattern Editor (Luma-1)](#pattern-editor-luma-1).
 
 ### Luma-mu Mode
@@ -43,18 +45,49 @@ Banks prepared in earlier versions at 24 kHz will play at a different pitch and 
 ## Pattern Editor (Luma-1)
 Edits the Luma-1 (LM-1) pattern RAM: 100 patterns and 8 chains, as read from the device, loaded from a `.bin`/`.syx` RAM image, or dropped onto the grid.
 
-- **Default bank:** when nothing has been read from the Luma-1 or loaded from a file, the editor opens the bundled bank "Pseudo-Factory Patts" (`public/luma1/data/default_ram.js`, the 8 KB RAM image in base64). The pattern list header shows where the current RAM came from.
+- **Default bank:** when nothing has been read from the Luma-1 or loaded from a file, the editor opens the bundled bank "Pseudo-Factory Patts" (`public/luma1/data/default_ram.js`, the 8 KB RAM image in base64). The name beside **Read Patterns from Luma-1** shows where the current patterns came from.
 - **Grid:** 12 voices × up to 32 steps. Click a step to cycle off → soft → loud (hi-hat also has open). Steps react on mouse press: **hold and drag along a row to paint**. Shift-click (or Shift-drag) clears.
-- **Pattern length:** 1–32 steps (16 = 1 bar, 32 = 2 bars). Steps past the length are greyed out and are not played or written. Patterns longer than 32 steps load with a warning, and Write to Slot asks before writing a shortened copy back.
+- **Pattern length:** 1–32 steps (16 = 1 bar, 32 = 2 bars). Steps past the length are greyed out and are not played or written. Patterns longer than 32 steps load with a warning, and the editor asks before writing a shortened copy back.
 - **Shuffle (LM-1 ADJ SHFL):** a menu per instrument with the LM-1 settings — 50% (straight), and 54%, 58%, 62%, 66%, 70% at AUTO CORR **16** (every second 1/16 note is late) or **8** (every second 1/8 note is late). See the LM-1 manual, "AUTO-CORRECT → Shuffle Settings".
 - **Micro offsets:** hover a hit and use the **‹ ›** handles or **←/→** to move it up to ±5 ticks (1 tick = 1/12 of a step) early or late; double-click a handle to put it back on the grid. Alt-click nudges late.
 - **Ratchets:** hover a hit and press **↑/↓**, or right-click it, to repeat it x2, x3, x4, x6 or x12 within its step (the Luma-1's 12 ticks per step allow only counts that divide 12). The burst starts where the hit plays, so it follows shuffle and offsets.
 - **QUANTIZE:** LM-1 AUTO-CORRECT without shuffle — moves every hit back onto its 1/16 step and sets every shuffle to 50% (ratchets are kept).
 - **Playback:** BPM, hi-hat decay, per-voice pitch sliders, keyboard preview (q w e r t y u i o p [ ]), Space to play/stop, chain playback, and an optional **Luma-Sim** rendering with its own pitch knob.
-- **Writing:** **Write to Slot** encodes the grid into the RAM image; **Write RAM To Device** sends it to the Luma-1; **Download** saves the 8 KB image.
-- **Encoding view:** shows each pattern's Z-80 RAM events (address, bytes, tick, step and offset).
+- **Pattern Selection:** click a pattern to load it into the grid (while playing, it is queued for the next loop); the grid's edits stay in their pattern. Hover over one to see its length, size, voices and grid.
+- **Chains:** click one of the 8, then **Play** (the grid and Pattern Selection follow each pattern) or **Edit**: drag patterns from Pattern Selection into its links, drag links to move them, click one and press Delete to remove it (up to 99 links; Undo works). Hover over a chain to see its patterns in order.
+- **Writing:** **Write Grid to Other Pattern** writes the grid into another pattern you then click (Escape cancels): an empty one at once, one with hits after a dialog that shows it and can first copy it to the next empty pattern; Undo puts the patterns back. **Write Patterns to Luma-1** sends it to the Luma-1; **Save Patterns** saves a patterns file: the 8 KB image as it is (so tools that read 8 KB still can), then a magic number (69 69 80 08) and the playback controls it doesn't hold (BPM, HH Decay, Luma-Sim and its knob, each voice's Pitch and Volume). **Load Patterns** sets them again from such a file; a raw 8 KB image (no magic number at 8 KB) loads with the controls at their defaults. Only the 8 KB goes to the Luma-1. **Clear Grid** asks first, then removes every event from the pattern in the editor; it keeps its slot, so saving or writing stores it cleared.
+- **Z-80 RAM Usage Info** (closed until opened): the heap end and the bytes free in the 8 KB, and the pattern's Z-80 RAM events (address, bytes, tick, step and offset).
 
 Shuffle, offsets and ratchets are stored the way the Luma-1 stores them — as hit times (12 ticks per 1/16 note). When a pattern is loaded, the editor works out each row's shuffle setting and folds evenly spaced repeats back into ratchets; the timing always comes back exactly, though the label can differ when two settings sound the same.
+
+## Luma-1 hardware notes
+How luma.tools talks to the Luma-1, checked against its Z-80 ROM (v1.31) and its Teensy firmware
+(github.com/joebritt/luma1, `TeensyCode/Luma1`). Tests that model the hardware are listed in
+[testing.md](testing.md).
+
+- **Pattern RAM format.** Every event is 2 bytes, or 3 when it fires voices from both registers; a
+  rest is `delta|0x40, 00`. Hi-hat codes are 1 soft, 2 loud, 3 open. Pattern memory is A468–BFFF; the
+  heap end may reach C000. A chain's byte 0 is never played: links are bytes 1–99, and a link of 100 or
+  more plays pattern 00. Tom high and low (and conga high and low) can't sound on the same tick, nor
+  two levels of one voice, so the Pattern Editor refuses edits that would put them there.
+- **Patterns files.** Save Patterns writes the 8 KB RAM image, then `69 69 80 08`, a version byte,
+  3 zero bytes, the JSON's length (4 bytes, little endian) and the JSON of the playback controls
+  (BPM, HH Decay, Luma-Sim, each voice's Pitch and Volume). A plain 8 KB image loads too.
+- **Pattern banks on the SD card.** Writing patterns to bank 00–99 sends the full path
+  `/RAMBANKS/NN/NAME.BIN` (the firmware uses the name field as the path; an empty one deleted the bank
+  and wrote nothing). The Name field appears when an SD bank is chosen. Load a bank on the Luma-1 with
+  MENU 02.
+- **Sample sizes.** A sample plays as 2 KB (exactly 2048 bytes), 4, 8 or 32 KB; TOM and CONGA share one
+  32 KB chip and hold 16 KB each. Samples are trimmed to their slot when they are put in it.
+- **Sample SysEx.** The firmware counts one byte more than it receives, and never finishes a message
+  whose stored byte count is a multiple of 7 (the next message is appended to it). luma.tools sends
+  each sample so that the Luma-1 ends up with the slot's length; before this, a 32 KB sample hung it.
+- **Hi-hat.** The Luma-1 loops the HIHAT through its whole size class, with silence after a shorter
+  sample, and opens a decaying envelope over it for each hit. The previews loop the same way; a hi-hat
+  that isn't exactly 4, 8 or 32 KB gets a warning when it is written, and Drum Synth hi-hat loops are
+  4k, 8k or 32k.
+- **Bank zips** can carry the patterns: a patterns file next to `BANKNAME.TXT` loads into the Pattern
+  Editor with the samples ("Bank zip with patterns" in Save Bank).
 
 ## Luma-Sim
 Luma-Sim previews samples through a model of the playback hardware (µ-law conversion and a 555-timer sample clock with drift and jitter). The pitch knob is relative to noon (49% = the sample's own pitch). It is available in the Luma-1 Sample Editor and, separately, in the Pattern Editor.

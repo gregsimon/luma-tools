@@ -143,8 +143,7 @@ function createEmulatedAudioBufferFromBytes(sampleData, playbackSampleRate) {
 }
 
 function createPlaybackAudioBuffer(sampleData, playbackSampleRate) {
-  const emuCheckbox = document.getElementById('emu_enable');
-  const isEmuEnabled = emuCheckbox && emuCheckbox.checked;
+  const isEmuEnabled = lumaSimOn();
 
   if (isEmuEnabled) {
     return createEmulatedAudioBufferFromBytes(sampleData, playbackSampleRate);
@@ -183,11 +182,14 @@ function playSlotAudio(id) {
   return guarded(()=>{if(!SLOT_ORDER.includes(id)||!bank[id].sampleLength)return false;const s=bank[id];const bytes=s.previewPitch===s.pitch?s.sampleData:LumaSound.render(s.source,LUMA_REFERENCE_RATE,s.previewPitch).bytes;if(bytes.length>16384)throw Error('This pitch exceeds the slot. Raise pitch or shorten the sound.');return startAudio(bytes,'slot',{slotId:id});});
 }
 function toggleSlotAudio(id) {if(playingSound?.tag==='slot'&&playingSound.slotId===id)stopPlayingSound();else playSlotAudio(id);}
-function toggleLoopPlayback(){const button=de('loop_playback_button'),enabled=button.classList.toggle('loop_active');button.textContent='Loop: '+(enabled?'On':'Off');if(playingSound?.isEditorSound)playingSound.loop=enabled;}
-function toggleZeroCrossingSnap(){snapToZeroCrossing=!snapToZeroCrossing;de('zero_crossing_snap_button').textContent='Snap Zero: '+(snapToZeroCrossing?'On':'Off');de('zero_crossing_snap_button').classList.toggle('loop_active',snapToZeroCrossing);}
+function toggleLoopPlayback(){const button=de('loop_playback_button'),enabled=button.classList.toggle('loop_active');button.textContent='Loop '+(enabled?'On':'Off');if(playingSound?.isEditorSound)playingSound.loop=enabled;}
+function toggleZeroCrossingSnap(){snapToZeroCrossing=!snapToZeroCrossing;de('zero_crossing_snap_button').textContent='Snap Zero '+(snapToZeroCrossing?'On':'Off');de('zero_crossing_snap_button').classList.toggle('loop_active',snapToZeroCrossing);}
 function updateEmuPitchLabel(){const pos=Number(de('emu_pitch').value),st=knobToSemitones(pos/100)-knobToSemitones(.49);de('emu_pitchval').textContent=`${pos.toFixed(0)}% · ${st>=0?'+':''}${st.toFixed(1)} st`;}
 function resetEmuPitch(){de('emu_pitch').value='49';updateEmuPitchLabel();stopPlayingSound();}
-function initEmuControls(){de('emu_enable').onchange=()=>{stopPlayingSound();de('emu_controls').hidden=!de('emu_enable').checked;};de('emu_pitch').oninput=()=>{stopPlayingSound();updateEmuPitchLabel();};updateEmuPitchLabel();}
+// Luma-Sim: a toggle button, "Luma-Sim Off" / "Luma-Sim On"; its knob shows to its right when on
+function lumaSimOn(){return !!de('emu_enable')?.classList.contains('loop_active');}
+function setLumaSim(on){const button=de('emu_enable');button.classList.toggle('loop_active',on);button.textContent='Luma-Sim '+(on?'On':'Off');de('emu_controls').hidden=!on;}
+function initEmuControls(){de('emu_enable').onclick=()=>{stopPlayingSound();setLumaSim(!lumaSimOn());};de('emu_pitch').oninput=()=>{stopPlayingSound();updateEmuPitchLabel();};de('emu_pitch').ondblclick=resetEmuPitch;updateEmuPitchLabel();}
 function getLinearSample(index){return editorSampleData&&index>=0&&index<editorSampleLength?ulaw_to_linear(~editorSampleData[index]):0;}
 function getSampleSlope(index){return Math.sign(getLinearSample(index+1)-getLinearSample(index));}
 function findNearestZeroCrossing(target,preferredSlope=0){

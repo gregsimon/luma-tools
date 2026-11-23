@@ -76,3 +76,52 @@ test('drag from editor to slot 1 and back', async ({ page }) => {
   expect(editorData).not.toBeNull();
   expect(editorData).toEqual([127, 127, 127, 127, 127]);
 });
+
+// Playwright's drag doesn't send the browser's repeated dragover events, so these send
+// them as a drag held at a place does
+test('dragging near the bottom or top of the window scrolls the page, so every slot can be reached', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await page.goto('/luma1/');
+  const hold = (y: number, ms: number) => page.evaluate(async ([y, ms]) => {
+    for (let t = 0; t < ms; t += 50) {
+      document.body.dispatchEvent(new DragEvent('dragover', { bubbles: true, clientX: 640, clientY: y }));
+      await new Promise(r => setTimeout(r, 50));
+    }
+  }, [y, ms]);
+  const scrollY = () => page.evaluate('scrollY') as Promise<number>;
+
+  // In the middle of the window: no scrolling
+  await hold(300, 500);
+  expect(await scrollY()).toBe(0);
+  // Near the bottom: down, until the last slot is in reach
+  await hold(550, 1500);
+  const scrolled = await scrollY();
+  expect(scrolled).toBeGreaterThan(200);
+  const last = (await page.locator('#canvas_slot_9').boundingBox())!;
+  expect(last.y + last.height / 2).toBeLessThan(560);
+  // The drag ends: it stops
+  await page.evaluate(() => document.body.dispatchEvent(new DragEvent('dragend', { bubbles: true })));
+  await page.waitForTimeout(300);
+  expect(await scrollY()).toBe(scrolled);
+  // Just under the tab bar: up
+  const bar = (await page.locator('#top_bar').boundingBox())!;
+  await hold(bar.y + bar.height + 10, 1500);
+  expect(await scrollY()).toBeLessThan(scrolled - 200);
+});
+
+test('a drag in the Luma-Mu editor near the bottom of the window scrolls the page too', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await page.goto('/luma1/');
+  await page.selectOption('#device_mode', 'lumamu');
+  await page.waitForFunction(() => !!((document.getElementById('lumamu_editor_frame') as HTMLIFrameElement)?.contentWindow as any)?.LumaMuBridge);
+  const top = await page.evaluate(() => document.getElementById('lumamu_editor_frame')!.getBoundingClientRect().top);
+  await page.evaluate(async (y) => {
+    const doc = (document.getElementById('lumamu_editor_frame') as HTMLIFrameElement).contentDocument!;
+    for (let t = 0; t < 1500; t += 50) {
+      // where the window's bottom edge is, in the frame's coordinates (the frame doesn't scroll)
+      doc.body.dispatchEvent(new DragEvent('dragover', { bubbles: true, clientX: 300, clientY: y + scrollY }));
+      await new Promise(r => setTimeout(r, 50));
+    }
+  }, 550 - top);
+  expect(await page.evaluate('scrollY')).toBeGreaterThan(200);
+});

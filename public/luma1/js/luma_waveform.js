@@ -4,12 +4,12 @@ function resizeCanvasToParent() {
   // editor canvas
   var canvas = document.getElementById("editor_canvas");
   if (canvas && canvas.parentElement) {
-    canvas.width = canvas.parentElement.offsetWidth;
+    canvas.width = canvas.parentElement.clientWidth; // inside the border
   }
 
   var sbCanvas = document.getElementById("scrollbar_canvas");
   if (sbCanvas && sbCanvas.parentElement) {
-    sbCanvas.width = sbCanvas.parentElement.offsetWidth;
+    sbCanvas.width = sbCanvas.parentElement.clientWidth;
   }
 
   // slot canvases
@@ -24,6 +24,8 @@ function resizeCanvasToParent() {
 function redrawAllWaveforms() {
   drawEditorCanvas();
   drawSlotWaveforms();
+  // Something may have changed: record it for Undo once it settles
+  if (typeof historyNoteChange === "function") historyNoteChange();
 }
 
 // Render the audio waveform and endpoint UI into the canvas
@@ -114,6 +116,7 @@ function drawEditorCanvas() {
 
     ctx.strokeStyle = editor_waveform_fg;
     drawWaveform(w, h, ctx, editorSampleData, editorSampleLength, editorViewStart, visibleSamples);
+    if (typeof drawChopRegions === "function") drawChopRegions(ctx, w, h, sampleToX);
 
     const tab_side = 15;
 
@@ -163,6 +166,9 @@ function drawEditorCanvas() {
       ctx.fillRect(grayOutStart, 0, w - grayOutStart, h);
     }
     ctx.globalAlpha = 1;
+
+    // A chop being dragged: where it would go (over the gray, which may cover it)
+    if (typeof drawChopMoveMarker === "function") drawChopMoveMarker(ctx, w, h, sampleToX);
 
     // Draw playback cursor if playing editor sound
     if (playingSound && playingSound.isEditorSound && typeof actx !== 'undefined' && actx && typeof getSelectedSampleRate === 'function') {
@@ -215,6 +221,7 @@ function drawEditorCanvas() {
 
   // Draw drop zone overlay if dragging
   if (currentDropZone) {
+    ctx.save();
     ctx.fillStyle = "rgba(46, 155, 214, 0.3)";
     ctx.strokeStyle = drag_handle_color;
     ctx.lineWidth = 2;
@@ -222,10 +229,21 @@ function drawEditorCanvas() {
     ctx.font = "bold 20px condensed";
 
     let text = "";
-    let rectX = 0;
-    let rectW = w;
+    let rectX = 0, rectY = 0;
+    let rectW = w, rectH = h;
 
-    if (currentDropZone === "start") {
+    const several = typeof dropFileCount !== "undefined" && dropFileCount > 1 && current_mode !== "lumamu";
+    if (several) {
+      // Several files: the whole width, each its own chop
+      text = `Replace with ${dropFileCount} Chops`;
+      if (typeof canAddChop === "function" && canAddChop()) {
+        rectH = h / 2;
+        if (currentDropZone === "chop") {
+          rectY = h / 2;
+          text = `Add ${dropFileCount} Chops`;
+        }
+      }
+    } else if (currentDropZone === "start") {
       rectW = w / 4;
       text = "Insert at Beginning";
     } else if (currentDropZone === "end") {
@@ -236,12 +254,22 @@ function drawEditorCanvas() {
       rectX = w / 4;
       rectW = w / 2;
       text = "Replace Entire Buffer";
+      // With a sound in the editor the bottom half adds the file as a chop
+      if (typeof canAddChop === "function" && canAddChop()) {
+        rectH = h / 2;
+        if (currentDropZone === "chop") {
+          rectY = h / 2;
+          text = "Add as Chop";
+        }
+      }
     }
 
-    ctx.fillRect(rectX, 0, rectW, h);
-    ctx.strokeRect(rectX, 0, rectW, h);
+    ctx.fillRect(rectX, rectY, rectW, rectH);
+    ctx.strokeRect(rectX, rectY, rectW, rectH);
     ctx.fillStyle = "white";
-    ctx.fillText(text, rectX + rectW / 2, h / 2);
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, rectX + rectW / 2, rectY + rectH / 2);
+    ctx.restore();
   }
 }
 
@@ -293,6 +321,14 @@ function zoomIn() {
   drawEditorCanvas();
 }
 
+// Shows the whole sample; the selection stays
+function zoomOutFull() {
+  if (!editorSampleData) return;
+  editorZoomLevel = 1.0;
+  editorViewStart = 0;
+  drawEditorCanvas();
+}
+
 function zoomOut() {
   if (!editorSampleData) return;
   const canvas = document.getElementById("editor_canvas");
@@ -320,6 +356,7 @@ function zoomOut() {
 function drawSlotWaveforms() {
   // Get the appropriate number of slots based on current mode
   const numSlots = (current_mode === "luma1") ? luma1_slot_names.length : lumamu_slot_names.length;
+  if (current_mode === "luma1" && typeof hhCheckSlot === "function") hhCheckSlot();
 
   for (let i = 0; i < 10; i++) {
     const canvas = document.getElementById("canvas_slot_" + i);
@@ -334,7 +371,9 @@ function drawSlotWaveforms() {
           bank[i].sampleData,
           bank[i].sampleLength,
           slotName,
-          bank[i].name
+          bank[i].name,
+          // The HIHAT slot shows how a hit is shaped (luma_hihat.js)
+          current_mode === "luma1" && i === DRUM_HIHAT
         );
       }
     }
@@ -347,7 +386,11 @@ function drawSlotWaveformOnCanvas(
   sampleLength,
   title,
   name = "untitled",
+  hihat = false,
 ) {
+  // Hidden (another tab is showing): it has no size, and sizing it to that would
+  // blank it. switchTab redraws it when the Sample Editor shows again.
+  if (!canvas.clientHeight) return;
   const w = canvas.width;
   const h = canvas.height;
   var ctx = canvas.getContext("2d");
@@ -361,7 +404,10 @@ function drawSlotWaveformOnCanvas(
 
   if (sampleData && sampleLength > 0) {
     ctx.strokeStyle = slot_waveform_fg;
+    if (hihat) ctx.globalAlpha = 0.35; // the shaped waveform is drawn over it
     drawWaveform(w, h, ctx, sampleData, sampleLength);
+    ctx.globalAlpha = 1;
+    if (hihat) drawHihatEnvelope(ctx, w, h, sampleData, sampleLength);
   }
 
   ctx.fillStyle = slot_waveform_fg;
@@ -435,6 +481,25 @@ function drawWaveform(w, h, ctx, sampleData, sampleLength, startSample = 0, numS
     ctx.lineTo(x, yMax);
   }
   ctx.stroke();
+}
+
+// The selection's waveform on its own canvas, the editor's height, at most
+// 400 px wide: what a drag from the editor to a slot shows
+function selectionDragImage(h) {
+  if (!editorSampleData || editor_out_point <= editor_in_point) return null;
+  const count = Math.min(editor_out_point - editor_in_point + 1, getMaxSampleSize());
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(40, Math.min(400, Math.round(count / 32)));
+  canvas.height = h;
+  canvas.style.cssText = "position: absolute; left: -10000px; top: 0;";
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = editor_waveform_bg;
+  ctx.fillRect(0, 0, canvas.width, h);
+  ctx.strokeStyle = drag_handle_color;
+  ctx.strokeRect(0.5, 0.5, canvas.width - 1, h - 1);
+  ctx.strokeStyle = editor_waveform_fg;
+  drawWaveform(canvas.width, h, ctx, editorSampleData, editorSampleLength, editor_in_point, count);
+  return canvas;
 }
 
 let editorCanvasMouseIsDown = false;
@@ -524,18 +589,23 @@ function onEditorCanvasMouseDown(event) {
   }
 
   // If not clicking on endpoints, check if it's in the middle area for waveform drag
+  // With Auto Chop on, this picks the sound under the mouse to drag
   const edge = h * drag_gutter_pct;
   if (y > edge && y < h - edge) {
+    // Moving a region's edge isn't a drag to a slot
+    if (typeof chopMouseDown === "function" && chopMouseDown(x, w) === "edge") return;
     isDraggingWaveform = true;
   }
 }
 
 function onEditorCanvasMouseMove(event) {
   editorMouseX = event.offsetX;
+  if (typeof chopMouseMove === "function") chopMouseMove(event.offsetX, event.target.width);
 }
 
 function onEditorCanvasMouseUp(event) {
   editorCanvasMouseIsDown = false;
+  if (typeof chopMouseUp === "function") chopMouseUp();
   isDraggingEndpoint = false;
   draggingWhichEndpoint = null;
   isDraggingWaveform = false;

@@ -24,6 +24,7 @@ let sampleName = "untitled";
 let shiftDown = false;
 let binaryFileOriginal = null; // Original raw bytes of loaded sample
 let binaryFormat = "ulaw_u8";
+let binaryFileRaw = null; // the loaded .bin before binaryFormat is applied, so the format can be changed
 let bank = []; // Hold the state of each slot
 let bank_name = "Untitled";
 let current_mode = "luma1"; // Current device mode: luma1 or lumamu
@@ -142,9 +143,63 @@ Number.padLeft = (nr, len = 2, padChr = `0`) =>
 function p(s) {
   console.log(s);
 }
+// A swipe or the Back button shouldn't throw work away. CSS turns off the
+// swipe in Chrome; here Back stays in the app, and leaving the page once
+// something has changed asks first.
+function guardAgainstLeaving() {
+  window.history.pushState({ lumaGuard: true }, "");
+  window.addEventListener("popstate", () => {
+    window.history.pushState({ lumaGuard: true }, "");
+    if (typeof showDriveToast === "function") showDriveToast("Back doesn't leave Luma Tools, so nothing is lost. Use the tabs to move around.");
+  });
+  window.addEventListener("beforeunload", (e) => {
+    if (typeof undoIndex !== "undefined" && undoIndex > 0) {
+      e.preventDefault();
+      e.returnValue = ""; // older browsers
+    }
+  });
+}
+
 function de(id) {
   return document.getElementById(id);
 }
+
+// Dragging (a sound to a slot, a file in) near the window's bottom scrolls the page
+// down, and near its top, under the tab bar, up: faster the closer to the edge, so
+// slots below the window can be reached. The Luma-Mu editor's frame reports its drags
+// ({lumaMu:'dragY'}), since they don't reach this page.
+const DRAG_SCROLL_ZONE = 80;   // px from the edge where scrolling starts
+const DRAG_SCROLL_MAX = 24;    // px a frame at the very edge
+let dragScrollY = null, dragScrollSeen = 0, dragScrollFrame = 0;
+
+// y: the pointer, in this window's coordinates
+function dragScrollAt(y) {
+  dragScrollY = y;
+  dragScrollSeen = performance.now();
+  if (!dragScrollFrame) dragScrollFrame = requestAnimationFrame(dragScrollStep);
+}
+
+function dragScrollStop() {
+  dragScrollY = null;
+}
+
+function dragScrollStep() {
+  dragScrollFrame = 0;
+  // dragover keeps coming (every 350 ms or so at the least) while the pointer is still;
+  // when it stops, so does the drag
+  if (dragScrollY === null || performance.now() - dragScrollSeen > 700) return dragScrollStop();
+  const bar = de("top_bar");
+  const top = bar ? bar.getBoundingClientRect().bottom : 0, bottom = window.innerHeight;
+  let speed = 0;
+  if (dragScrollY > bottom - DRAG_SCROLL_ZONE) speed = (dragScrollY - (bottom - DRAG_SCROLL_ZONE)) / DRAG_SCROLL_ZONE;
+  else if (dragScrollY < top + DRAG_SCROLL_ZONE) speed = (dragScrollY - (top + DRAG_SCROLL_ZONE)) / DRAG_SCROLL_ZONE;
+  if (speed) window.scrollBy(0, Math.round(Math.max(-1, Math.min(1, speed)) * DRAG_SCROLL_MAX));
+  dragScrollFrame = requestAnimationFrame(dragScrollStep);
+}
+
+document.addEventListener("dragover", (e) => dragScrollAt(e.clientY), true);
+document.addEventListener("dragend", dragScrollStop, true);
+document.addEventListener("drop", dragScrollStop, true);
 
 // Initialize the application.
 function luma1_init() {
@@ -181,17 +236,12 @@ function luma1_init() {
     const loginBtn = document.getElementById("login_button");
     const userInfo = document.getElementById("user_info");
     const userName = document.getElementById("user_name");
-    const libAuthNotice = document.getElementById("librarian_auth_notice");
-    const libContent = document.getElementById("librarian_content");
 
     if (user) {
       if (loginBtn) loginBtn.style.display = "none";
       if (userInfo) userInfo.style.display = ENABLE_LIBRARIAN ? "flex" : "none";
       if (userName) userName.textContent = user.displayName || user.email;
-      if (libAuthNotice) libAuthNotice.style.display = "none";
-      if (libContent) libContent.style.display = "block";
-
-      // Update Librarian UI (will show "Connect" if token needed, or buttons if ready)
+      // The Librarian's Drive folders (or "Connect to Google Drive" until there is a token)
       if (typeof updateLibrarianUI === 'function') updateLibrarianUI();
 
       console.log("User signed in:", user.uid);
@@ -199,8 +249,8 @@ function luma1_init() {
       if (loginBtn) loginBtn.style.display = ENABLE_LIBRARIAN ? "block" : "none";
       if (userInfo) userInfo.style.display = "none";
       if (userName) userName.textContent = "";
-      if (libAuthNotice) libAuthNotice.style.display = "block";
-      if (libContent) libContent.style.display = "none";
+      // This Computer works signed out; Drive asks to connect
+      if (typeof updateLibrarianUI === 'function') updateLibrarianUI();
       console.log("User signed out");
     }
   });
@@ -266,6 +316,8 @@ function luma1_init() {
   populate_bank_select(document.getElementById("bankId"));
   populate_bank_select(document.getElementById("bankId2"));
   populate_bank_select(document.getElementById("ram_bankId"), "ACTIVE");
+  // The Name field is only used for an SD pattern bank (00–99): shown only then, so the row keeps its room
+  document.getElementById("ram_bankId")?.addEventListener("change", () => { if (typeof ramUpdateNameField === "function") ramUpdateNameField(); });
 
   // populate the slot fields for both modes
   const populate_slot_select = (el, mode) => {
@@ -339,6 +391,10 @@ function luma1_init() {
   canvas.onmouseup = (event) => {
     onEditorCanvasMouseUp(event);
   };
+  // Auto Chop: double-click splits a sound, or joins two at their shared edge
+  canvas.ondblclick = (event) => {
+    if (typeof chopDoubleClick === "function") chopDoubleClick(event.offsetX, canvas.width);
+  };
   canvas.onmouseleave = (event) => {
     // Only stop dragging if we're not dragging endpoints
     // Endpoint dragging should continue even when mouse leaves the canvas
@@ -346,6 +402,7 @@ function luma1_init() {
       onEditorCanvasMouseUp(event);
     }
     editorMouseX = -1;
+    if (typeof chopMouseMove === "function") chopMouseMove(-1, canvas.width);
   };
   canvas.ondragstart = (ev) => {
     // Only allow waveform dragging if not dragging endpoints and we're in waveform drag mode
@@ -355,11 +412,36 @@ function luma1_init() {
     }
 
     ev.dataTransfer.setData("text/plain", 255); // start drag
+    if (typeof chopDragStart === "function") chopDragStart(); // a chop dragged along the waveform moves
+    // The picture that follows the mouse is the part being dragged, not the whole editor
+    if (typeof selectionDragImage === "function") {
+      const image = selectionDragImage(canvas.height);
+      if (image) {
+        document.body.appendChild(image);
+        ev.dataTransfer.setDragImage(image, Math.min(20, image.width / 2), image.height / 2);
+        setTimeout(() => image.remove(), 0);
+      }
+    }
   };
   canvas.ondragover = (ev) => {
     ev.preventDefault();
+    if (typeof chopDragOver === "function" && chopDragOver(ev.offsetX, canvas.width)) ev.dataTransfer.dropEffect = "move";
+  };
+  canvas.ondragleave = () => {
+    if (typeof chopDragLeave === "function") chopDragLeave();
+  };
+  canvas.ondragend = (ev) => {
+    // A drag swallows the mouse-up: without this the editor would think the button is
+    // still down, and Undo wouldn't record the change until the next click
+    onEditorCanvasMouseUp(ev);
+    if (typeof chopDragEnd === "function") chopDragEnd();
   };
   canvas.ondrop = (ev) => {
+    if (typeof chopDrop === "function" && chopDrop(ev.offsetX, canvas.width)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     // Only handle waveform dragging, let file drops pass through to parent
     const srcId = ev.dataTransfer.getData("text/plain");
     if (srcId !== "" && srcId !== "255") {
@@ -404,6 +486,7 @@ function luma1_init() {
       switchTab(TAB_LIBRARIAN);
     };
   } else {
+    // Load and Save still work, with This Computer only (see storageDriveOptions)
     document.getElementById("librarian_tab_button").style.display = "none";
   }
 
@@ -417,10 +500,11 @@ function luma1_init() {
     document.getElementById("midi_log").innerHTML = "";
   };
   document.getElementById("show_sysex").onclick = () => {
-    settings_midi_monitor_show_sysex =
-      document.getElementById("show_sysex").checked;
+    settings_midi_monitor_show_sysex = !settings_midi_monitor_show_sysex;
+    updateShowSysexButton();
     saveSettings();
   };
+  updateShowSysexButton();
 
   // general window events
   window.addEventListener("resize", () => {
@@ -429,13 +513,26 @@ function luma1_init() {
   });
   window.addEventListener("keydown", (e) => {
     if (current_mode === "lumamu") return; // the Luma-Mu editor handles its own keys
-    if (e.key === " ") {
-      e.preventDefault(); // TODO this prevents space in the text edit field
+    // Typing in a text field (sample or bank name, in/out points) isn't a shortcut
+    const t = e.target;
+    if (t && (t.tagName === "TEXTAREA" || t.isContentEditable ||
+        (t.tagName === "INPUT" && !["button", "checkbox", "radio", "range"].includes(t.type)))) return;
+    const onSampleEditor = de("sample_editor_tab").style.display !== "none";
+    // Auto Chop's keys, while the mouse is over the waveform
+    if (onSampleEditor && typeof chopHandleKey === "function" && chopHandleKey(e)) return;
+    if ((e.metaKey || e.ctrlKey) && (e.key === "z" || e.key === "Z" || e.key === "y")) {
+      if (!onSampleEditor) return;
+      e.preventDefault();
+      if (e.key === "y" || e.shiftKey) redo(); else undo();
+    } else if (e.key === " ") {
+      e.preventDefault();
       playAudio();
     } else if (e.key === "=" || e.key === "+") {
       zoomIn();
     } else if (e.key === "-") {
       zoomOut();
+    } else if (e.key === "o" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      zoomOutFull();
     } else if (e.shiftKey) {
       shiftDown = true;
     }
@@ -541,10 +638,16 @@ function luma1_init() {
     if (isDraggingEndpoint || isDraggingSelection) {
       onEditorCanvasMouseUp(event);
     }
+    if (typeof chopMouseUp === "function") chopMouseUp(); // an Auto Chop edge let go outside the editor
   });
 
   loadSettings();
   if (typeof initEmuControls === "function") initEmuControls();
+  if (typeof initHihatControls === "function") initHihatControls();
+  if (typeof initDrumSynth === "function") initDrumSynth();
+  if (typeof initChopControls === "function") initChopControls();
+  if (typeof initHistory === "function") initHistory();
+  guardAgainstLeaving();
 
   // get the build # (deploy_date.txt is written by scripts/pre_deploy.py on Firebase deploy;
   // it doesn't exist when running locally)
@@ -556,10 +659,17 @@ function luma1_init() {
       deployedDate.innerText = text.trim() || "local build (not deployed)";
     });
 
-  navigator
-    .requestMIDIAccess({ sysex: true })
-    .then(onMidiSuccessCallback)
-    .catch(onMidiFailCallback);
+  // Web MIDI is only there on a secure page: https, or localhost. Opened by
+  // another address (http://192.168.…), there's no MIDI, but the rest of the
+  // app still has to start.
+  if (navigator.requestMIDIAccess) {
+    navigator
+      .requestMIDIAccess({ sysex: true })
+      .then(onMidiSuccessCallback)
+      .catch(onMidiFailCallback);
+  } else {
+    onMidiFailCallback({ code: "no Web MIDI on this page (it needs https or localhost)" });
+  }
 
   resizeCanvasToParent();
   redrawAllWaveforms();
@@ -574,6 +684,8 @@ function luma1_init() {
 
   // Initialize the step sequencer
   if(typeof seqInit==='function') seqInit();
+  // Keep the work, and offer back unsaved work from an earlier visit
+  if (typeof autosaveInit === 'function') autosaveInit();
 }
 
 function switchTab(newTab) {
@@ -587,6 +699,10 @@ function switchTab(newTab) {
   switch (newTab) {
     case TAB_SAMPLE_EDITOR:
       de("sample_editor_tab").style.display = "block";
+      // Its canvases weren't drawn, or were sized to nothing, while it was hidden
+      resizeCanvasToParent();
+      drawEditorCanvas();
+      drawSlotWaveforms();
       requestAnimationFrame(sizeLumaMuFrame);
       break;
     case TAB_PATTERN_EDITOR:
@@ -600,11 +716,15 @@ function switchTab(newTab) {
       break;
     case TAB_LIBRARIAN:
       de("librarian_tab").style.display = "block";
+      // Save is enabled when there's something to save
+      if (typeof updateLibrarianActions === 'function') updateLibrarianActions();
       break;
     case TAB_FIRMWARE:
       de("firmware_tab").style.display = "block";
       break;
   }
+  // Autosave keeps which tab shows, so a restore comes back to it
+  if (typeof autosaveNoteChange === 'function') autosaveNoteChange();
 }
 
 function updateStatusBar() {
@@ -622,10 +742,19 @@ function updateStatusBar() {
   }
 }
 
+// Show SysEx: a toggle button, "Show SysEx Off" / "Show SysEx On", like Loop
+function updateShowSysexButton() {
+  const btn = document.getElementById("show_sysex");
+  if (!btn) return;
+  btn.classList.toggle("loop_active", settings_midi_monitor_show_sysex);
+  btn.value = settings_midi_monitor_show_sysex ? "Show SysEx On" : "Show SysEx Off";
+}
+
 function loadSettings() {
   settings_midiDeviceName = localStorage.getItem("midiDeviceName") || "";
   settings_midi_monitor_show_sysex =
     localStorage.getItem("midi_monitor_show_sysex") === "true";
+  updateShowSysexButton();
   snapToZeroCrossing = localStorage.getItem("snapToZeroCrossing") === "true";
   if (typeof updateZeroCrossingSnapButton === "function") {
     updateZeroCrossingSnapButton();
@@ -668,10 +797,11 @@ function updateUIForMode(mode) {
   if (mode === "luma1") {
     // Show Luma-1 specific elements
     slotContainer.className = "luma1_layout";
-    document.getElementById("luma1_controls").style.display = "block";
-    document.getElementById("luma1_sample_controls").style.display = "block";
+    document.getElementById("luma1_controls").style.display = "";
+    document.getElementById("luma1_sample_controls").style.display = "";
     showLumaMuEditor(false);
     document.getElementById("pattern_editor_tab_button").style.display = "block";
+    document.querySelectorAll(".luma1_only").forEach(el => el.style.display = "");
     document.getElementById("midi_monitor_tab_button").style.display = "block";
     document.getElementById("firmware_tab_button").style.display = "block";
     if (ENABLE_LIBRARIAN) {
@@ -697,6 +827,7 @@ function updateUIForMode(mode) {
     document.getElementById("luma1_sample_controls").style.display = "none";
     showLumaMuEditor(true);
     document.getElementById("pattern_editor_tab_button").style.display = "none";
+    document.querySelectorAll(".luma1_only").forEach(el => el.style.display = "none");
     document.getElementById("midi_monitor_tab_button").style.display = "none";
     document.getElementById("firmware_tab_button").style.display = "none";
     if (ENABLE_LIBRARIAN) {
@@ -749,13 +880,7 @@ function updateUIForMode(mode) {
     }
   }
 
-  const emuCheckbox = document.getElementById("emu_enable");
-  if (emuCheckbox) {
-    emuCheckbox.checked = (mode === "lumamu");
-    if (typeof toggleEmuControls === "function") {
-      toggleEmuControls();
-    }
-  }
+  if (typeof setLumaSim === "function") setLumaSim(mode === "lumamu");
 
   // Redraw waveforms to update labels
   if (typeof redrawAllWaveforms === 'function') redrawAllWaveforms();
@@ -787,7 +912,24 @@ window.addEventListener("message", (event) => {
   if (msg.lumaMu === "ready") {
     lumaMuIsReady = true;
     sizeLumaMuFrame();
+    lumaMuApi.useShellStorage();
+    if (typeof autosaveMuReady === "function") autosaveMuReady();
     if (lumaMuReadyResolve) lumaMuReadyResolve();
+  } else if (msg.lumaMu === "dragY") {
+    dragScrollAt(frame.getBoundingClientRect().top + msg.y);
+  } else if (msg.lumaMu === "dragEnd") {
+    dragScrollStop();
+  } else if (msg.lumaMu === "changed") {
+    if (typeof autosaveNoteMuChange === "function") autosaveNoteMuChange();
+  } else if (msg.lumaMu === "height") {
+    lumaMuHeight = Math.ceil(msg.height);
+    sizeLumaMuFrame();
+  } else if (msg.lumaMu === "shell") {
+    // The Luma-Mu editor's Load and Save buttons open this page's Load/Save dialog
+    if (msg.action === "loadBank") showLoadDialog("bank");
+    else if (msg.action === "saveBank") showSaveDialog("bank");
+    else if (msg.action === "loadSample") showLoadDialog("sample");
+    else if (msg.action === "saveSample") showSaveDialog("sample");
   } else if (msg.lumaMu === "result") {
     const call = lumaMuCalls.get(msg.id);
     if (!call) return;
@@ -810,7 +952,13 @@ const lumaMuApi = Object.freeze({
   hasEditorSound: () => lumaMuCall("hasEditorSound"),
   editorFiles: () => lumaMuCall("editorFiles"),   // {name, bin, wav}
   bankZip: () => lumaMuCall("bankZip"),           // {name, blob}
+  bankRom: () => lumaMuCall("bankRom"),           // ROM image bytes
+  defaultNames: () => lumaMuCall("defaultNames"), // {bank, sample}
+  useShellStorage: () => lumaMuCall("useShellStorage"),
   stop: () => lumaMuCall("stop"),
+  projectBytes: () => lumaMuCall("projectBytes"), // the editor's work as a project zip, or null
+  settings: () => lumaMuCall("settings"),         // its controls' settings (luma_settings.js)
+  applySettings: (json) => lumaMuCall("applySettings", [json]),
 });
 
 // Loads the editor on first use; resolves to lumaMuApi once it is ready.
@@ -822,11 +970,12 @@ function lumaMuBridge() {
   return lumaMuFrameReady;
 }
 
+// The editor sends its height ({lumaMu: "height"}) as it changes: the frame shows
+// all of it, so the page scrolls as one, as it does in Luma-1 mode
+let lumaMuHeight = 0;
 function sizeLumaMuFrame() {
   const frame = lumaMuFrame();
-  if (!frame || frame.hidden || !frame.offsetParent) return;
-  const top = frame.getBoundingClientRect().top + window.scrollY;
-  frame.style.height = Math.max(560, window.innerHeight - top - 8) + "px";
+  if (frame && lumaMuHeight) frame.style.height = lumaMuHeight + "px";
 }
 
 function showLumaMuEditor(show) {
@@ -846,7 +995,6 @@ function stopLumaMuEditor() {
   if (lumaMuIsReady) lumaMuApi.stop().catch(() => {});
 }
 
-window.addEventListener("resize", sizeLumaMuFrame);
 
 function trim_filename_ext(filename) {
   if (filename.indexOf(".") >= 0)

@@ -9,7 +9,7 @@ test.describe('Luma-mu Stretch to 16k', () => {
     await page.selectOption('#device_mode', 'lumamu');
     await page.waitForFunction(() => {
       const f = document.getElementById('lumamu_editor_frame') as HTMLIFrameElement;
-      return !!(f && f.contentWindow && (f.contentWindow as any).LumaMuBridge);
+      return !!(f && f.contentWindow && (f.contentWindow as any).LumaMuBridge && f.contentDocument?.getElementById('clear_slot_0'));
     });
   });
 

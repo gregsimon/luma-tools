@@ -33,13 +33,24 @@ function copyWaveFormBetweenSlots(srcId,dstId){
     if(![255,...SLOT_ORDER].includes(srcId)||![255,...SLOT_ORDER].includes(dstId)||srcId===dstId)return false;
     if(dstId===255){if(!bank[srcId].source)return false;loadEditorSound(bank[srcId].source,bank[srcId].name,bank[srcId].pitch);return true;}
     let source,pitch,name,bytes;
-    if(srcId===255){if(!editorSound)return false;if(selectionOutputLength()>16384)throw Error('Selection exceeds 16 KB. Use Fit selection or select a shorter part.');source=selectedSource();pitch=editorPitch;name=de('sample_name_mu').value||'untitled';bytes=LumaSound.render(source,LUMA_REFERENCE_RATE,pitch).bytes;}
-    else {const slot=bank[srcId];if(!slot.source)return false;source=slot.source;pitch=slot.pitch;name=slot.name;bytes=slot.sampleData.slice();}
+    if(srcId===255){if(!editorSound)return false;if(selectionOutputLength()>16384)throw Error('Selection exceeds 16 KB. Use Fit Selection or select a shorter part.');source=selectedSource();pitch=editorPitch;name=chopSlotName(de('sample_name_mu').value||'untitled');bytes=LumaSound.render(source,LUMA_REFERENCE_RATE,pitch).bytes;}
+    else {const slot=bank[srcId];if(!slot.source)return false;source=slot.source;pitch=slot.pitch;name=slot.name;bytes=slot.sampleData.subarray(0,slot.soundLength??slot.sampleLength);}
     if(bytes.length>16384)throw Error('This sound exceeds 16 KB; the slot was not changed.');
     pushUndo('add to '+lumamu_slot_names[dstId]);stopPlayingSound();
-    bank[dstId]={...emptySlot(dstId),source,pitch,previewPitch:pitch,name,sampleData:bytes,sampleLength:bytes.length};
+    // Into the slot as 16 KB of 8-bit uLaw, whatever it was
+    bank[dstId]={...emptySlot(dstId),source,pitch,previewPitch:pitch,name,sampleData:slotBytes(bytes),sampleLength:SLOT_BYTES,soundLength:bytes.length};
     selectPitchSlot(dstId);refreshAll();showMessage(`Added ${name} to ${lumamu_slot_names[dstId]}.`);return true;
   });
+}
+// The Drum Synth's sound (../js/luma_drumsynth.js) into the editor. The first one,
+// replacing your sound, is a step for Undo; the ones it makes as you adjust it are not.
+let drumSynthSound=null;
+function dsPutInEditor(samples,rate,name){
+  if(editorSound&&editorSound!==drumSynthSound)pushUndo('Drum Synth');else invalidateImports();
+  cancelEditorGesture();
+  editorSound=drumSynthSound=LumaSound.create(samples,rate);editorPitch=0;sampleName=name;de('sample_name_mu').value=name;syncEditorDisplay();
+  editor_in_point=0;editor_out_point=editorSampleLength-1;editorZoomLevel=1;editorViewStart=0;lpgSession=null;lpgPreviewCache=null;
+  refreshAll();
 }
 function selectPitchSlot(id){if(!SLOT_ORDER.includes(id))return;selectedSlotId=id;de('repitch_slot').value=String(id);updateStatusBar();}
 function updateSlotPitchControls(){
@@ -48,9 +59,9 @@ function updateSlotPitchControls(){
   const count=loaded?Math.max(1,Math.round(slot.source.pcm.length*LUMA_REFERENCE_RATE/slot.source.rate/2**(slot.previewPitch/12))):0;
   for(const id of ['slot_pitch','slot_pitch_preview','slot_pitch_reset'])de(id).disabled=!loaded;
   de('slot_pitch_apply').disabled=!loaded||count>16384||slot.previewPitch===slot.pitch;
-  de('slot_pitch_status').textContent=!loaded?'Choose a sound to adjust.':count>16384?'Too long for this slot. Raise the pitch.':slot.previewPitch!==slot.pitch?'Preview only · Apply pitch to keep it.':`${slot.name} · ${(slot.sampleLength/LUMA_REFERENCE_RATE).toFixed(3)} s · Applied`;
+  de('slot_pitch_status').textContent=!loaded?'Choose a sound to adjust.':count>16384?'Too long for this slot. Raise the pitch.':slot.previewPitch!==slot.pitch?'Preview only · Apply pitch to keep it.':`${slot.name} · ${((slot.soundLength??slot.sampleLength)/LUMA_REFERENCE_RATE).toFixed(3)} s · Applied`;
 }
-function applySlotPitch(){guarded(()=>{const s=bank[selectedSlotId];if(!s.source||s.pitch===s.previewPitch)return;const result=LumaSound.render(s.source,LUMA_REFERENCE_RATE,s.previewPitch);if(result.bytes.length>16384)throw Error('Pitch exceeds the slot capacity.');pushUndo('slot pitch');stopPlayingSound();bank[selectedSlotId]={...s,pitch:s.previewPitch,sampleData:result.bytes,sampleLength:result.bytes.length};refreshAll();showMessage('Pitch applied from the retained original.');});}
+function applySlotPitch(){guarded(()=>{const s=bank[selectedSlotId];if(!s.source||s.pitch===s.previewPitch)return;const result=LumaSound.render(s.source,LUMA_REFERENCE_RATE,s.previewPitch);if(result.bytes.length>16384)throw Error('Pitch exceeds the slot capacity.');pushUndo('slot pitch');stopPlayingSound();bank[selectedSlotId]={...s,pitch:s.previewPitch,sampleData:slotBytes(result.bytes),sampleLength:SLOT_BYTES,soundLength:result.bytes.length};refreshAll();showMessage('Pitch applied from the retained original.');});}
 function resetSlotPitch(){const s=bank[selectedSlotId];if(!s.source)return;stopPlayingSound();bank[selectedSlotId]={...s,previewPitch:0};updateStatusBar();}
 function editorChange(label,makeSound,{crop=false}={}){
   return guarded(()=>{if(!editorSound)return false;const next=makeSound();const rendered=LumaSound.render(next,LUMA_REFERENCE_RATE,0);pushUndo(label);stopPlayingSound();cancelEditorGesture();editorSound=next;editorSampleData=rendered.bytes;editorSampleLength=rendered.bytes.length;lpgSession=null;lpgPreviewCache=null;if(crop){editor_in_point=0;editor_out_point=editorSampleLength-1;editorZoomLevel=1;editorViewStart=0;}else{editor_out_point=Math.min(editor_out_point,editorSampleLength-1);editor_in_point=Math.min(editor_in_point,editor_out_point);}refreshAll();showMessage(`${label}. Undo restores the previous sound.`);return true;});
@@ -121,9 +132,9 @@ function applyLpg(crop){guarded(()=>{
 });}
 function drawLpgPreview(){
   const canvas=de('percussion_canvas');if(!canvas||!de('editor_percussion_panel').open)return;
-  canvas.width=Math.max(1,canvas.clientWidth);const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;ctx.fillStyle='#28272b';ctx.fillRect(0,0,w,h);
+  canvas.width=Math.max(1,canvas.clientWidth);const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;ctx.fillStyle='rgb(41,41,41)';ctx.fillRect(0,0,w,h);
   if(!editorSound)return;
-  guarded(()=>{const next=getLpgProposal(),range=selectionFrameRange();for(const[sound,color] of [[lpgSession.base,'#675f7a'],[next,'#aaa4b7']]){
+  guarded(()=>{const next=getLpgProposal(),range=selectionFrameRange();for(const[sound,color] of [[lpgSession.base,'rgb(110,110,110)'],[next,'rgb(214,214,214)']]){
     const pcm=sound.pcm.subarray(...range);ctx.strokeStyle=color;ctx.beginPath();
     for(let x=0;x<w;x++){const a=Math.floor(x*pcm.length/w),b=Math.max(a+1,Math.floor((x+1)*pcm.length/w));let lo=0,hi=0;for(let i=a;i<Math.min(b,pcm.length);i++){lo=Math.min(lo,pcm[i]);hi=Math.max(hi,pcm[i]);}ctx.moveTo(x,h/2-hi*h*.46);ctx.lineTo(x,h/2-lo*h*.46);}ctx.stroke();
   }});

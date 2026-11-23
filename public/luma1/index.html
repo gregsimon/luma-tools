@@ -19,25 +19,60 @@
   <script src="js/luma_core.js"></script>
   <script src="js/luma_audio.js"></script>
   <script src="js/luma_waveform.js"></script>
+  <script src="js/luma_hihat.js"></script>
+  <script src="js/luma_chop.js"></script>
+  <script src="js/luma_history.js"></script>
+  <script src="js/luma_drumsynth.js"></script>
   <script src="js/luma_midi.js"></script>
+  <script src="js/luma_binformat.js"></script>
   <script src="js/luma_files.js"></script>
   <script src="js/luma_librarian.js"></script>
+  <script src="js/luma_drive_browser.js"></script>
   <script src="js/hexy.js"></script>
   <script src="data/tooltips.en.js"></script>
   <script src="data/default_ram.js"></script>
   <script src="js/tooltips.js"></script>
   <script src="js/luma_firmware.js"></script>
   <script src="js/luma_sequencer.js"></script>
+  <script src="js/luma_autopilot.js"></script>
+  <script src="js/luma_settings.js"></script>
+  <script src="js/luma_autosave.js"></script>
   <title>Luma Tools</title>
 </head>
 
 <body onload='luma1_init()'>
 
-  <!-- Tab bar -->
-  <div style="display:flex; flex-flow: row nowrap; justify-content: space-between;">
+  <!-- Unsaved work from an earlier visit, offered back (luma_autosave.js) -->
+  <div id="autosave_dialog" class="drive-dialog-overlay" hidden>
+    <div class="autosave-dialog" role="dialog" aria-modal="true" aria-labelledby="autosave_title">
+      <div id="autosave_title" class="autosave-title">Restore Your Work?</div>
+      <p id="autosave_text" class="autosave-text"></p>
+      <div class="autosave-buttons">
+        <input type="button" id="autosave_discard" class="ctl-1" value="Discard" />
+        <input type="button" id="autosave_restore" class="ctl-1" value="Restore" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Write Grid to Other Pattern, onto a pattern with hits (luma_sequencer.js) -->
+  <div id="seq_copy_dialog" class="drive-dialog-overlay" hidden>
+    <div class="autosave-dialog seq-copy-dialog" role="dialog" aria-modal="true" aria-labelledby="seq_copy_title">
+      <div id="seq_copy_title" class="autosave-title"></div>
+      <p id="seq_copy_text" class="autosave-text"></p>
+      <div id="seq_copy_thumb"></div>
+      <div class="autosave-buttons">
+        <input type="button" id="seq_copy_cancel" class="ctl-1" value="Cancel" />
+        <input type="button" id="seq_copy_move" value="Copy to 00, Then Overwrite" />
+        <input type="button" id="seq_copy_overwrite" class="ctl-1" value="Overwrite" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab bar: stays at the top while the page scrolls -->
+  <div id="top_bar" class="top-bar">
     <div style="display:flex; flex-flow: row nowrap;">
-      <div style="margin-right:20px; display:flex; align-items:center;">
-        Mode:&nbsp;<select id='device_mode' onchange='changeDeviceMode();' data-tooltip="device_mode">
+      <div class="field" style="margin-right:var(--space-m);">
+        Mode<select id='device_mode' onchange='changeDeviceMode();' data-tooltip="device_mode">
           <option value="luma1">Luma-1</option>
           <option value="lumamu">Luma-Mu</option>
         </select>
@@ -48,16 +83,17 @@
       <div class="tab_button" id="librarian_tab_button">Librarian</div>
       <div class="tab_button" id="firmware_tab_button">Firmware</div>
     </div>
-    <div style="display:flex; align-items:center; margin-bottom:4px;">
-      <div id="user_info" style="margin-right: 15px; display: none; align-items: center;">
-        <span id="user_name" style="margin-right: 8px; font-size: 14px;"></span>
+    <div style="display:flex; align-items:center; gap:var(--space-m); margin-bottom:var(--space-xs);">
+      <div id="user_info" style="display: none; align-items: center; gap:var(--space-s);">
+        <span id="user_name" style="font-size: 14px;"></span>
         <input type="button" value="Logout" onclick="logout()" />
       </div>
       <input type="button" id="login_button" value="Login with Google" onclick="login()" data-tooltip="btn_login" />
-      &nbsp;&nbsp;
-      MIDI Device: <select id='midi_out_device' onchange='changeMidiOut();' data-tooltip="midi_out_device">
+      <label class="field">MIDI Device <select id='midi_out_device' onchange='changeMidiOut();' data-tooltip="midi_out_device">
         <!--<option value="">No MIDI connection</option>-->
-      </select>
+      </select></label>
+      <!-- The logotype, at the right end of the bar that doesn't scroll -->
+      <img class="top-logo" src="images/lumatools_logo.png" alt="LumaTools" />
     </div>
   </div>
 
@@ -75,28 +111,19 @@
         data-tooltip="canvas_scrollbar"></canvas>
     </div>
 
-    <div style="display:flex; flex-flow: row nowrap;
-          justify-content: space-between; padding-top:8px; ">
-
-      <div style="display: inline-flex; align-items: center; min-height: 32px; flex-wrap: wrap;">
-
-        <select id='binaryFormat' onchange='changeBinFormat();' data-tooltip="select_binary_format">
-          <option value="ulaw_u8">UInt8 uLaw</option>
-          <option value="pcm_u8">UInt8 PCM</option>
-        </select>
-        Sel Index:<input class='numeric' type='text' value="0" id='in_point'
-          data-tooltip="input_in_point" />
-        &mdash;<input class='numeric' type='text' value="0" id='out_point' data-tooltip="input_out_point" />
-        (<span id='sample_count'>0</span> samples)
-        <input type='button' value="Select All" onclick="resetRange()" data-tooltip="select_function" />
-        &nbsp;Playback@<select id='sample_rate_picker' data-tooltip="select_sample_rate">
-          <option value="12000">12000 Hz</option>
-          <option value="20000">20000 Hz</option>
-          <option value="24000" selected>24000 Hz</option>
-          <option value="44100">44100 Hz</option>
-          <option value="48000">48000 Hz</option>
-        </select>&nbsp;
-        <select id='function_picker' onchange='handleFunctionPicker(this)' data-tooltip="select_function">
+    <!-- Editor tools: what was done and the selection, then changing the sound.
+         Each Sample Editor row starts with a wide column (two narrow buttons or one wide one),
+         then a field whose label lines up with the ones below it (.lead-label) -->
+    <div class="toolbar toolbar-spaced editor_tools">
+      <div class="toolbar-group">
+        <input type="button" id="undo_button" class="ctl-1" value="Undo" onclick="undo()" disabled title="Undo the last change to the sample or the slots (Cmd/Ctrl-Z)" />
+        <input type="button" id="redo_button" class="ctl-1" value="Redo" onclick="redo()" disabled title="Redo (Shift-Cmd/Ctrl-Z)" />
+        <span class="field"><span class="lead-label">Sel Index</span><input class='numeric' type='text' value="0" id='in_point'
+          data-tooltip="input_in_point" />&mdash;<input class='numeric' type='text' value="0" id='out_point'
+          data-tooltip="input_out_point" />(<span id='sample_count'>0</span> samples)</span>
+        <input type='button' class="ctl-1" value="Select All" onclick="resetRange()" data-tooltip="select_function" />
+        <input type="button" id="zero_crossing_snap_button" class="ctl-1" value="Snap Zero Off" onclick="toggleZeroCrossingSnap()" data-tooltip="btn_zero_crossing_snap" />
+        <select id='function_picker' class="ctl-1" onchange='handleFunctionPicker(this)' data-tooltip="select_function">
           <option value="" disabled selected>Tools</option>
           <option value="Crop">Crop</option>
           <option value="Delete Selection">Delete Selection</option>
@@ -104,46 +131,135 @@
           <option value="Reverse">Reverse</option>
           <option value="Clear">Clear</option>
           <option value="Duplicate to Fill">Duplicate to Fill</option>
-        </select>&nbsp;
-        <input type="button" id="loop_playback_button" value="Loop: Off" onclick="toggleLoopPlayback()" data-tooltip="btn_loop_playback" />&nbsp;
-        <input type="button" id="zero_crossing_snap_button" value="Snap Zero: Off" onclick="toggleZeroCrossingSnap()" data-tooltip="btn_zero_crossing_snap" />&nbsp;
-        <input type='button' value="Preview" onclick="playAudio()" />
-        <span style="display:inline-flex; align-items:center; margin-left:8px; border-left:1px solid #555; padding-left:8px;">
-          <input type="checkbox" id="emu_enable" style="margin-right:4px; vertical-align:middle;" />
-          <span style="user-select:none; font-size:14px; margin-right:6px; vertical-align:middle;">Luma-Sim</span>
-          <span id="emu_controls" style="display:none; align-items:center; vertical-align:middle;">
-            Pitch:&nbsp;<input type="range" id="emu_pitch" min="0" max="100" step="0.5" value="49" style="width:80px; margin-right:4px; vertical-align:middle;" />
-            <span id="emu_pitchval" style="font-size:12px; min-width:110px; display:inline-block; color:#e08a2e; vertical-align:middle;">49% · +0.0 st</span>
-          </span>
+        </select>
+      </div>
+    </div>
+
+    <!-- Hearing it; Auto Chop at the right end -->
+    <div class="toolbar toolbar-spaced editor_toolbar editor_playback">
+      <div class="toolbar-group">
+        <input type='button' class="ctl-1" value="Preview" onclick="playAudio()" />
+        <input type="button" id="loop_playback_button" class="ctl-1" value="Loop Off" onclick="toggleLoopPlayback()" data-tooltip="btn_loop_playback" />
+        <span class="field"><span class="lead-label">Playback@</span><select id='sample_rate_picker' class="ctl-1" data-tooltip="select_sample_rate">
+          <option value="12000">12000 Hz</option>
+          <option value="20000">20000 Hz</option>
+          <option value="24000" selected>24000 Hz</option>
+          <option value="44100">44100 Hz</option>
+          <option value="48000">48000 Hz</option>
+        </select></span>
+        <input type="button" id="emu_enable" class="ctl-1" value="Luma-Sim Off" onclick="setLumaSim(!lumaSimOn())"
+          title="Play through the Luma-1 hardware emulation (µ-law, sample-and-hold clock with drift and jitter)" />
+        <span id="emu_controls" class="field emu_controls" style="display:none;">
+          Pitch<input type="range" id="emu_pitch" min="0" max="100" step="0.5" value="49" />
+          <span id="emu_pitchval">49% · +0.0 st</span>
         </span>
       </div>
-      <img src="images/lumatools_logo.png" />
+      <!-- Auto Chop: its sliders show to the left of the button, so the button doesn't move -->
+      <div class="toolbar-group toolbar-end chop_group">
+        <span id="chop_sliders" class="chop_sliders" hidden>
+          <label class="field" title="How small a jump or swell in loudness starts a new sound: higher finds more sounds">Sensitivity<input type="range" id="chop_sensitivity" min="1" max="10" step="1" /><span id="chop_sensitivity_value" class="chop_value"></span></label>
+          <label class="field" title="How far below the loudest point counts as silence between sounds: lower finds gaps in quieter tails">Silence<input type="range" id="chop_silence" min="20" max="60" step="2" /><span id="chop_silence_value" class="chop_value"></span></label>
+        </span>
+        <input type="button" id="auto_chop_button" class="ctl-1" value="Auto Chop Off" onclick="toggleAutoChop()"
+          title="Find the separate sounds in a multisample. Click one to select it; drag it to a slot to put just that sound there. Drag an edge to move it; double-click to split a sound, or on a shared edge to join two." />
+      </div>
     </div>
-    <br>
-    <div style="flex-direction: row;">
-      <div id="luma1_sample_controls">
-        <input type='button' value="Read Sample from Device" onclick="readSampleFromDevice()"
+
+    <div id="luma1_sample_controls" class="toolbar">
+      <div class="toolbar-group">
+        <input type='button' class="ctl-2" value="Read Sample from Device" onclick="readSampleFromDevice()"
           data-tooltip="btn_read_sample" />
-        Which slot: <select id='slotId' data-tooltip="select_slot_id">
-        </select>
-        Which bank:
-        <select id='bankId' data-tooltip="select_bank_id"></select>
-        Sample name:<input type='text' value="untitled" id='sample_name' data-tooltip="input_sample_name" />
-        <input type='button' value="Export WAV..." onclick="exportSample()" data-tooltip="btn_export_wav" />
-        <input type='button' value="Write Sample to Device" class="red_button" onclick='writeSampleToDevice()'
+        <label class="field"><span class="lead-label">Which Slot</span><select id='slotId' class="ctl-1" data-tooltip="select_slot_id"></select></label>
+        <label class="field">Which Bank <select id='bankId' class="ctl-1" data-tooltip="select_bank_id"></select></label>
+        <label class="field">Sample Name <input type='text' class="ctl-1" value="untitled" id='sample_name' data-tooltip="input_sample_name" /></label>
+      </div>
+      <div class="toolbar-group">
+        <label class="field">Raw Sample Format<select id='binaryFormat' class="ctl-1" onchange='changeBinFormat();' data-tooltip="select_binary_format">
+          <option value="ulaw_u8">UInt8 uLaw</option>
+          <option value="pcm_u8">UInt8 PCM</option>
+          <option value="pcm_s8">Int8 PCM</option>
+        </select></label>
+      </div>
+      <div class="toolbar-group toolbar-end">
+        <input type='button' class="storage_button" value="Load Sample" onclick="showLoadDialog('sample')"
+          title="Load a sound into the editor from this computer or Google Drive" />
+        <input type='button' class="storage_button" value="Save Sample" onclick="showSaveDialog('sample')"
+          title="Save the sample in the editor as .wav and/or .bin, on this computer or Google Drive" />
+        <input type='button' value="Write Sample to Device" class="red_button device_write" onclick='writeSampleToDevice()'
           data-tooltip="btn_write_sample" />
       </div>
     </div>
 
+    <!-- Drum Synth: makes a sound into the editor (luma_drumsynth.js) -->
+    <div id="drum_synth" class="drum_synth">
+      <hr class="section-rule">
+      <button type="button" class="section-heading ds_toggle" id="ds_toggle" aria-expanded="false">Drum Synth</button>
+      <div class="toolbar ds_open_only">
+        <div class="toolbar-group">
+          <label class="field">Preset<select id="ds_preset"
+            title="Start from a sound like one of the Luma-1's: sets every control"></select></label>
+          <span id="ds_header_controls"></span>
+          <input type="button" id="ds_generate" value="Generate"
+            title="Make the sound into the editor and play it. Changing a control does this too." />
+          <input type="button" id="ds_undo" value="Undo" disabled title="Undo the last change to the synth's settings" />
+          <input type="button" id="ds_redo" value="Redo" disabled title="Redo a change to the synth's settings" />
+        </div>
+        <div class="toolbar-group">
+          <input type="button" id="ds_repeat" class="ctl-1" value="Repeat Off"
+            title="Play the sound over and over, so you hear each change as you make it" />
+          <label class="field" title="How often Repeat plays it">every<input type="range" id="ds_repeat_ms" min="100" max="2000" step="50" value="500" /><span id="ds_repeat_ms_value" class="ds_value"></span></label>
+        </div>
+      </div>
+      <div id="drum_synth_controls" class="ds_controls ds_open_only"></div>
+    </div>
+
     <div class="waveform_slots">
-      <hr>
-      Voice Bank Manager
+      <hr class="section-rule">
+      <div class="section-heading">Voice Bank</div>
+      <div id="luma1_controls" class="toolbar">
+        <div class="toolbar-group">
+          <input type='button' class="ctl-2" value="Read Bank From Device" onclick="readBankfromDevice()"
+            data-tooltip="btn_read_bank" />
+          <label class="field"><span class="lead-label">Which Bank</span><select id='bankId2' class="ctl-1" data-tooltip="select_bank_id"></select></label>
+          <label class="field">Bank Name <input type='text' class="ctl-2" value='Untitled' id='bank_name' data-tooltip="input_bank_name" /></label>
+        </div>
+        <div class="toolbar-group toolbar-end">
+          <input type='button' class="storage_button" value="Load Bank" onclick="showLoadDialog('bank')"
+            title="Load a bank zip from this computer or Google Drive" />
+          <input type='button' class="storage_button" value="Save Bank" onclick="showSaveDialog('bank')"
+            title="Save the bank as a zip or ROM image, on this computer or Google Drive" />
+          <input type='button' class="red_button device_write" value="Write Bank To Device" onclick="writeBankToDevice()"
+            data-tooltip="btn_write_bank" />
+        </div>
+      </div>
       <ul id="slot_container" class="luma1_layout">
         <li><canvas id="canvas_slot_7" data-tooltip="canvas_slot"></canvas></li>
         <li><canvas id="canvas_slot_6" data-tooltip="canvas_slot"></canvas></li>
         <li><canvas id="canvas_slot_1" data-tooltip="canvas_slot"></canvas></li>
         <li><canvas id="canvas_slot_0" data-tooltip="canvas_slot"></canvas></li>
-        <li><canvas id="canvas_slot_2" data-tooltip="canvas_slot"></canvas></li>
+        <li class="hh_slot"><canvas id="canvas_slot_2" data-tooltip="canvas_slot"></canvas>
+          <button type="button" id="hh_toggle" class="hh_toggle luma1_only" aria-expanded="true"
+            title="Show or hide the hi-hat's Flatten and Decay controls">Controls</button>
+          <!-- Luma-1 hi-hat: flatten the loop, and the envelope a hit gets (luma_hihat.js) -->
+          <div id="hh_controls" class="hh_controls luma1_only">
+            <span class="hh_buttons">
+              <input type="button" id="hh_flatten" value="Flatten Off"
+                title="Even out the loudness of the hi-hat loop and remove the click where it loops. The sliders adjust it as they move." />
+              <input type="button" id="hh_revert" value="Original"
+                title="Go back to the sample as it was dropped or loaded into the slot, before Flatten" />
+            </span>
+            <span id="hh_flatten_controls" class="hh_group">
+              <label class="field" title="Loudest point after flattening">Level<input type="range" id="hh_level" min="10" max="100" /><span id="hh_level_value" class="hh_value"></span></label>
+              <label class="field" title="How much to even out the loudness: 0% leaves it alone, 100% makes it constant">Amount<input type="range" id="hh_amount" min="0" max="100" /><span id="hh_amount_value" class="hh_value"></span></label>
+              <label class="field" title="Loudness is measured over this window: shorter flattens faster changes">Window<input type="range" id="hh_smooth" min="2" max="50" /><span id="hh_smooth_value" class="hh_value"></span></label>
+              <label class="field" title="Crossfade where the loop wraps around, so it doesn't click">Loop Fade<input type="range" id="hh_loopfade" min="0" max="50" /><span id="hh_loopfade_value" class="hh_value"></span></label>
+            </span>
+            <span class="hh_group">
+              <label class="field" title="How long a hit takes to die away (the Pattern Editor's HH DECAY)">Decay<input type="range" id="hh_decay" min="30" max="2000" /><span id="hh_decay_value" class="hh_value"></span></label>
+              <input type="button" id="hh_random" value="Random Start Off" title="Start each hit somewhere random in the loop, as the LM-1's free-running hi-hat does" />
+            </span>
+          </div>
+        </li>
 
         <li><canvas id="canvas_slot_8" data-tooltip="canvas_slot"></canvas></li>
         <li><canvas id="canvas_slot_3" data-tooltip="canvas_slot"></canvas></li>
@@ -151,23 +267,11 @@
         <li><canvas id="canvas_slot_5" data-tooltip="canvas_slot"></canvas></li>
         <li><canvas id="canvas_slot_4" data-tooltip="canvas_slot"></canvas></li>
       </ul>
-      <div id="luma1_controls">
-        <input type='button' value="Read Bank From Device" onclick="readBankfromDevice()"
-          data-tooltip="btn_read_bank" />
-        Which bank: <select id='bankId2' data-tooltip="select_bank_id"></select>
-        Bank name: <input type='text' value='Untitled' id='bank_name' data-tooltip="input_bank_name" />
-        <input type='button' value="Export Bank as Zip..." onclick="exportBankAsZip()"
-          data-tooltip="btn_export_bank_zip" />
-        <input type='button' value="Export Bank as ROM..." onclick="exportBankAsRom()"
-          data-tooltip="btn_export_bank_rom" />
-        <input type='button' class="red_button" value="Write Bank To Device" onclick="writeBankToDevice()"
-          data-tooltip="btn_write_bank" />
-      </div>
 
     </div>
 
-    <div style="flex-direction: row;">
-      <hr>
+    <div>
+      <hr class="section-rule">
       <div id="help_text">
         Drag a binary file (8-bit PCM or uLaw), Wav, MP3, AIFF, FLAC file, or a zip archive of a bank onto top editor
         above.
@@ -175,6 +279,11 @@
         <br>Hold "Shift" while dragging endpoints to lock cursor to 1k (1024 samples)
         <br>Hold "Alt/Option" (or Cmd/Ctrl) and drag the waveform to slide the selection window (hold "Shift" to snap to 1k)
         <br>Drag waveforms between slots in the staging area, they can also be dragged to and from the editor
+        <br>"Auto Chop" finds the separate sounds in a multisample: click one to select it, or drag it straight to a slot.
+        Drag an edge to move it; double-click to split a sound or join two. Over the waveform: S split, J join with next,
+        [ and ] set start and end, Space play the sound, Delete forget it, R find them again
+        <br>Press "o" to zoom all the way out
+        <br>The HIHAT slot plays as the Luma-1 does: the sample loops, and each hit is a decaying envelope over it, from a random point. "Flatten" evens out its loudness and removes the click where it loops
         <br>The "STAGING" bank represents the samples currently loaded into the cards, the numbered banks are banks
         stored on the internal SD card.
       </div>
@@ -186,7 +295,7 @@
   <div id="pattern_editor_tab" class="main_section" style="display:none;">
 
     <!-- ── 1. STEP SEQUENCER GRID (top) ───────────────────────────────────── -->
-    <div class="seq-machine" id="seqMachine" ondragover="seqDragOver(event)" ondragleave="seqDragLeave(event)" ondrop="seqDrop(event)">
+    <div class="panel seq-machine" id="seqMachine" ondragover="seqDragOver(event)" ondragleave="seqDragLeave(event)" ondrop="seqDrop(event)">
 
       <!-- 12-voice × 32-step grid (first row = step numbers) -->
       <div class="seq-grid" id="seqGrid" data-tip="Click a step: off → soft → loud
@@ -204,107 +313,207 @@ Shift+click: clear step
 Drop a Luma-1 / LM-1 .bin
 memory file here to load patterns"></div>
 
-      <!-- Controls row (below grid) -->
+      <!-- Controls row (below grid): Play under the voice controls; BPM starts on the
+           event grid's left edge, then pattern length, HH Decay and Luma-Sim; Undo, Redo,
+           Quantize and Clear Grid end it -->
       <div class="seq-ctrl-row">
-        <span class="seq-ctrl-group">
-          <input type="button" id="seqPlayBtn" value="&#9654; PLAY" data-tip="Play / Stop
-Spacebar toggles play∕stop" class="seq-play-btn" />
+        <span class="seq-ctrl-group seq-ctrl-lead">
+          <button type="button" id="seqPlayBtn" data-tip="Play / Stop
+Spacebar toggles play∕stop" class="ctl-2 seq-play-btn"><span class="seq-play-icon"></span><span class="seq-play-lbl">Play</span></button>
         </span>
         <span class="seq-ctrl-group">
           BPM
-          <input type="range" id="seqBpmIn" min="40" max="250" value="120" style="width:80px;accent-color:rgb(214,144,30);">
+          <input type="range" id="seqBpmIn" min="40" max="250" value="120" style="accent-color:rgb(214,144,30);">
           <span id="seqBpmLbl" class="seq-bpm-lbl">120</span>
+        </span>
+        <span class="seq-ctrl-group">
+          <select id="seqLenSel" data-tip="Pattern length — sets where the pattern loops
+and is written into the pattern data">
+            <option value="16">16 steps (1 bar)</option>
+          </select>
+          <span id="seqShufLegend" class="note" style="display:none;color:rgb(120,170,220);">
+            &#9632; late &nbsp;<span style="color:rgb(90,190,110);">&#9632; early</span>
+          </span>
+        </span>
+        <span class="seq-ctrl-group">
+          HH Decay
+          <input type="range" id="seqHhDecayR" min="30" max="2000" value="250"
+            style="accent-color:rgb(15,100,100);">
+          <span id="seqHhDecayLbl" class="seq-bpm-lbl" style="color:rgb(15,180,180);min-width:40px;">250ms</span>
         </span>
         <span class="seq-ctrl-group" data-tip="Luma-Sim: play the voices through the hardware emulation
 (µ-law, sample-and-hold clock with drift and jitter).
 The knob is relative to noon (49%); double-click it to reset.
 Per-voice pitch sliders still apply on top.">
-          <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;">
-            <input type="checkbox" id="seqEmuEnable" style="margin:0;"> LUMA-SIM
-          </label>
-          <span id="seqEmuControls" style="display:none;align-items:center;gap:4px;">
+          <input type="button" id="seqEmuEnable" class="ctl-1 loop_active" value="Luma-Sim On" />
+          <span id="seqEmuControls" style="display:inline-flex;align-items:center;gap:4px;">
             <input type="range" id="seqEmuPitch" min="0" max="100" step="0.5" value="49"
-              style="width:80px;accent-color:rgb(224,138,46);">
+              style="accent-color:rgb(224,138,46);">
             <span id="seqEmuPitchVal" class="seq-bpm-lbl" style="color:rgb(224,138,46);min-width:82px;">49% · +0.0 st</span>
           </span>
         </span>
-        <span class="seq-ctrl-group">
-          HH DECAY
-          <input type="range" id="seqHhDecayR" min="30" max="2000" value="250"
-            style="width:120px;accent-color:rgb(15,100,100);">
-          <span id="seqHhDecayLbl" class="seq-bpm-lbl" style="color:rgb(15,180,180);min-width:40px;">250ms</span>
-          <select class="seq-steps-badge" id="seqLenSel" data-tip="Pattern length — sets where the pattern loops
-and is written into the pattern data">
-            <option value="16">16 steps (1 bar)</option>
-          </select>
-          <span id="seqShufLegend" style="display:none;font-size:10px;color:rgb(120,170,220);">
-            &#9632; late &nbsp;<span style="color:rgb(90,190,110);">&#9632; early</span>
-          </span>
-        </span>
         <span class="seq-ctrl-group seq-ctrl-right">
-          Slot <input type="text" id="seqSlotInput" value="0"
-            style="width:36px;text-align:center;font-size:11px;" />
-          <input type="button" id="seqWriteBtn" value="Write to Slot"
-            title="Encode current grid into RAM buffer (then use Write RAM To Device to send to Luma-1)" />
-          <input type="button" id="seqQuantizeBtn" value="QUANTIZE"
+          <input type="button" id="seqUndoBtn" class="ctl-1" value="Undo" data-tip="Undo the last change to the grid (⌘Z)" disabled />
+          <input type="button" id="seqRedoBtn" class="ctl-1" value="Redo" data-tip="Redo (⇧⌘Z)" disabled />
+          <input type="button" id="seqQuantizeBtn" class="ctl-1" value="Quantize"
             data-tip="LM-1 AUTO-CORRECT without shuffle:
 move every hit back onto its 1/16 step
 and set every instrument's shuffle to 50%" />
-          <input type="button" id="seqClrBtn" value="CLR" title="Clear all steps" />
+          <input type="button" id="seqClrBtn" class="ctl-1" value="Clear Grid" title="Remove all events from the pattern in the editor (asks first)" />
         </span>
       </div>
 
-      <div class="seq-mnote">
+      <!-- Autopilot, after a rule. Row 1: Generate (under Play), the style menu on the event grid's
+           left edge, Less | More, the Auto toggles. Row 2: the sliders that shape the pattern, in
+           the style menu's column -->
+      <hr class="seq-ap-rule">
+      <div class="seq-ctrl-row seq-ap-row">
+        <span class="seq-ctrl-group seq-ctrl-lead">
+          <span class="seq-ap-lead">
+            <span>Autopilot</span>
+            <input type="button" id="seqApGenBtn" class="ctl-1" value="Generate" data-tip="Replace the grid with a minimal pattern in the style,
+as long as the pattern length menu says.
+More and Less go from there; Undo brings the old one back." />
+          </span>
+        </span>
+        <span class="seq-ctrl-group">
+          <select id="seqApStyle" data-tip="The style Autopilot generates in"></select>
+        </span>
+        <span class="seq-ctrl-group">
+          <input type="button" id="seqApLess" class="ctl-1" value="Less" disabled data-tip="Take away the generated hits that matter least.
+Hits you added by hand stay." />
+          <input type="button" id="seqApMore" class="ctl-1" value="More" disabled data-tip="Add the next hits the style calls for:
+offbeats, then 16ths, percussion, ghost notes and fills.
+Past the style, random hits: keep pressing, it gets wild." />
+        </span>
+        <span class="seq-ctrl-group">
+          <input type="button" id="seqApAutoTempo" class="seq-ap-auto" value="Auto Tempo On" data-tip="On: Generate sets BPM to a tempo the style calls for.
+Off: Generate keeps BPM where it is." />
+          <input type="button" id="seqApAutoShuf" class="seq-ap-auto" value="Auto Shuffle On" data-tip="On: Generate picks the shuffle the style calls for.
+Off: Generate keeps the Shuffle slider where it is." />
+        </span>
+      </div>
+      <div class="seq-ctrl-row seq-ap-row">
+        <span class="seq-ctrl-group seq-ctrl-lead">
+          <span class="seq-ap-lead">
+            <span></span>
+            <input type="button" id="seqApLucky" class="ctl-1" value="I Feel Lucky" data-tip="Drop random hits on random instruments, as many as Hits says,
+on top of what's in the grid. Less leaves them; Undo takes them away." />
+          </span>
+        </span>
+        <span class="seq-ctrl-group">
+          Hits
+          <input type="range" id="seqApLuckyN" min="1" max="16" value="4"
+            style="accent-color:rgb(200,120,200);" data-tip="How many hits I Feel Lucky drops in">
+          <span id="seqApLuckyNLbl" class="seq-bpm-lbl seq-ap-pct">4</span>
+        </span>
+        <span class="seq-ctrl-group">
+          Shuffle
+          <input type="range" id="seqApShuffle" min="50" max="70" step="4" value="50"
+            style="accent-color:rgb(120,170,220);" data-tip="Shuffle for every instrument (LM-1 ADJ SHFL 50–70%)">
+          <span id="seqApShuffleLbl" class="seq-bpm-lbl seq-ap-lbl">50%</span>
+        </span>
+        <span class="seq-ctrl-group">
+          Ratchet
+          <input type="range" id="seqApRatchet" min="0" max="100" value="25"
+            style="accent-color:rgb(214,144,30);" data-tip="How many hits repeat within their step.
+50% is what the style calls for; the same hits keep their ratchets as you go up.">
+          <span id="seqApRatchetLbl" class="seq-bpm-lbl seq-ap-pct">25%</span>
+        </span>
+        <span class="seq-ctrl-group">
+          Nudge
+          <input type="range" id="seqApNudge" min="0" max="100" value="30"
+            style="accent-color:rgb(90,190,110);" data-tip="How far hits move early or late, for a played feel.
+0% puts every hit on the grid.">
+          <span id="seqApNudgeLbl" class="seq-bpm-lbl seq-ap-pct">30%</span>
+        </span>
+        <span class="seq-ctrl-group">
+          Grooviness
+          <input type="range" id="seqApGroove" min="0" max="100" value="0"
+            style="accent-color:rgb(15,180,180);" data-tip="The hi-hat's dynamics over the pattern: soft, loud and open.
+0% leaves each hat as it was generated or set; going up, accents
+move onto the beat and build through each bar, and more offbeat hats open.">
+          <span id="seqApGrooveLbl" class="seq-bpm-lbl seq-ap-pct">0%</span>
+        </span>
+      </div>
+
+      <div class="note seq-mnote">
         click: off&#8594;soft&#8594;loud (hold &amp; drag along a row to paint) &nbsp;&#183;&nbsp; HH: +open &nbsp;&#183;&nbsp;
         hover hit + &#8249; &#8250; or &#8592;/&#8594;: nudge early/late (dbl-click &#8249;&#8250; = back on grid) &nbsp;&#183;&nbsp;
-        alt+click: nudge late &nbsp;&#183;&nbsp; hover hit + &#8593;/&#8595; or right-click: ratchet &nbsp;&#183;&nbsp; shuffle: menu per instrument (16/8 &#183; 54%&#8594;70%) &nbsp;&#183;&nbsp; QUANTIZE: all back on the grid &nbsp;&#183;&nbsp; shift+click: clear &nbsp;&#183;&nbsp;
-        spacebar: play/stop
+        alt+click: nudge late &nbsp;&#183;&nbsp; hover hit + &#8593;/&#8595; or right-click: ratchet &nbsp;&#183;&nbsp; shuffle: menu per instrument (16/8 &#183; 54%&#8594;70%) &nbsp;&#183;&nbsp; Quantize: all back on the grid &nbsp;&#183;&nbsp; shift+click: clear &nbsp;&#183;&nbsp;
+        spacebar: play/stop &nbsp;&#183;&nbsp; Autopilot: Generate a minimal pattern in a style, then More / Less, Shuffle, Ratchet, Nudge and Grooviness; I Feel Lucky drops in random hits &nbsp;&#183;&nbsp; &#8984;Z / &#8679;&#8984;Z: undo/redo
       </div>
+      <!-- Lit once the grid differs from the pattern as it was loaded (seqUpdateEditNote) -->
+      <div class="note seq-edit-note" id="seqEditNote">Edits on the grid are made to the selected pattern: there is no step to store
+        them. They stay in it when you pick another pattern, Save Patterns or Write Patterns to Luma-1.</div>
     </div>
 
-    <!-- ── 2. RAM I/O CONTROLS ─────────────────────────────────────────────── -->
-    <div class="seq-topbar">
-      <input type="button" value="Read RAM from Device" onclick="readRAMfromDevice()" data-tooltip="btn_read_ram" />
-      From bank: <select id="ram_bankId" data-tooltip="select_ram_bank_id"></select>
-      <input type="button" class="red_button" value="Write RAM To Device" onclick="writeRAMToDevice()" data-tooltip="btn_write_ram" />
-      <input type="button" value="Download" onclick="downloadRAMBuffer()" data-tooltip="btn_download_ram" />
-      |
-      <label class="seq-file-lbl" for="seqBinFile">&#8593; Load .BIN / .SYX</label>
-      <input type="file" id="seqBinFile" accept=".bin,.syx,.BIN,.SYX" style="display:none">
-      |
-      <span id="seqStatus" class="seq-status"></span>
-    </div>
-
-    <!-- ── 3. CHAIN SELECTORS ─────────────────────────────────────────────── -->
-    <div class="seq-panel" id="seqChPanel">
-      <div class="seq-panel-hdr">
-        <span data-tip="Click a chain to select it.
-Press ▶ PLAY CHAIN to sequence
-through all linked patterns,
-advancing at each loop boundary.">CHAINS IN RAM</span>
-        <span class="seq-panel-info" id="seqChInfo"></span>
-        <input type="button" id="seqPlayChainBtn" value="&#9654; PLAY CHAIN"
-          title="Play selected chain — sequences through linked patterns at each loop boundary" />
-        <span class="seq-ch-progress" id="seqChProgress"></span>
+    <!-- ── 2. PATTERN STORAGE MANAGER: read, load, save, write ──────────────── -->
+    <hr class="section-rule">
+    <!-- Its name in Play's column, as Autopilot's is; its controls from the event grid's left edge -->
+    <div class="seq-topbar toolbar seq-psm-row">
+      <div class="section-heading seq-row-head">Pattern Storage Manager</div>
+      <div class="toolbar-group">
+        <input type="button" class="ctl-2" value="Read Patterns from Luma-1" onclick="readRAMfromDevice()" data-tooltip="btn_read_ram" />
+        <label class="field"><span class="lead-label">Pattern Bank</span><select id="ram_bankId" class="ctl-1" data-tooltip="select_ram_bank_id"></select></label>
+        <label class="field" id="ram_bank_name_field" style="display:none"><span class="lead-label">Name</span><input type="text" id="ram_bank_name" class="ctl-1" maxlength="6"
+          placeholder="PATTRN" spellcheck="false" style="text-transform:uppercase;" data-tooltip="input_ram_bank_name" /></label>
+        <span id="seqRamName" class="seq-ram-name"></span>
       </div>
-      <div class="seq-ch-grid" id="seqChGrid"></div>
-      <div class="seq-legend">
-        <span><span class="seq-swatch seq-swatch-data"></span> chain has data</span>
-        <span><span class="seq-swatch seq-swatch-empty"></span> empty</span>
-        <span><span class="seq-swatch seq-swatch-active"></span> selected</span>
+      <div class="toolbar-group toolbar-end">
+        <input type="file" id="seqBinFile" accept=".bin,.syx,.BIN,.SYX" style="display:none">
+        <input type="button" class="storage_button" value="Load Patterns" onclick="showLoadDialog('ram')"
+          title="Load a .bin or .syx patterns file from this computer or Google Drive" />
+        <input type="button" class="storage_button" value="Save Patterns" onclick="showSaveDialog('ram')"
+          title="Save the patterns (all patterns and chains, including edits on screen) as a .bin, on this computer or Google Drive" />
+        <input type="button" class="red_button device_write" value="Write Patterns to Luma-1" onclick="writeRAMToDevice()" data-tooltip="btn_write_ram" />
       </div>
     </div>
+    <hr class="section-rule">
 
-    <!-- ── 4. PATTERN SELECTORS ───────────────────────────────────────────── -->
-    <div class="seq-panel" id="seqPpPanel">
-      <div class="seq-panel-hdr">
-        <span data-tip="Click a pattern to load it into the editor.
+    <!-- ── 3. CHAINS: Play and Edit act on the chain picked of the 8; Edit opens its links ── -->
+    <div class="seq-topbar toolbar seq-ch-row">
+      <div class="section-heading seq-row-head" id="seqChHeading"><span data-tip="Click a chain, then Play or Edit.
+Play: its patterns in order, each in the grid as it plays.
+Edit: drag patterns into its links.">Chains</span> <span class="note" id="seqChInfo"></span></div>
+      <div class="toolbar-group">
+        <button type="button" id="seqPlayChainBtn" class="ctl-1 seq-play-btn" disabled
+          data-tip="Play the chain picked: its patterns in order, each in the grid as it plays"><span class="seq-play-icon"></span><span class="seq-play-lbl">Play</span></button>
+        <input type="button" id="seqEditChainBtn" class="ctl-1" value="Edit" disabled
+          data-tip="Edit the chain picked: drag patterns into its links" />
+        <div class="seq-ch-grid" id="seqChGrid"></div>
+      </div>
+    </div>
+    <!-- The chain's links, while editing it -->
+    <div class="panel seq-panel seq-ch-edit" id="seqChEdit" hidden>
+      <div class="note seq-ch-help">Drag a pattern from Pattern Selection below into a link: onto a link
+        puts it there, onto an empty one adds it at the end. Drag a link to move it; click one and press
+        Delete to remove it. The chain plays left to right, a row after another. <span id="seqChCount"></span>
+        <span id="seqChProgress" class="seq-ch-progress"></span></div>
+      <div class="seq-ch-links" id="seqChLinks"></div>
+    </div>
+    <hr class="section-rule">
+
+    <!-- ── 4. PATTERN SELECTION: buttons as big as a grid tile, across to the right edge ── -->
+    <div class="panel seq-panel" id="seqPpPanel">
+      <div class="section-heading"><span data-tip="Click a pattern to load it into the editor.
 While stopped: loads immediately.
-While playing: queues it — loads at the next loop boundary.">PATTERNS IN RAM</span>
-        <span class="seq-panel-info" id="seqPpInfo"></span>
+While playing: queues it — loads at the next loop boundary.
+Hover over a pattern to see its length, voices and grid.
+While editing a chain: drag a pattern up into its links.">Pattern Selection</span> <span class="note" id="seqPpInfo"></span></div>
+      <div class="toolbar seq-chain-bar">
+        <div class="toolbar-group seq-pp-bar">
+          <input type="button" id="seqCopyBtn" class="ctl-2" value="Write Grid to Other Pattern" disabled
+            data-tip="Write the grid into another pattern: click this, then the pattern.
+An empty pattern is written at once; one with hits asks first.
+Escape, this button or the grid's own pattern cancels." />
+          <span class="note seq-copy-prompt" id="seqCopyPrompt"></span>
+          <!-- What the last action did (reading, loading, writing, Autopilot): one line -->
+          <span id="seqStatus" class="note seq-status"></span>
+        </div>
       </div>
       <div class="seq-pp-grid" id="seqPpGrid"></div>
-      <div class="seq-legend">
+      <div class="note seq-legend">
         <span><span class="seq-swatch seq-swatch-data"></span> has data (click to load)</span>
         <span><span class="seq-swatch seq-swatch-empty"></span> empty slot</span>
         <span><span class="seq-swatch seq-swatch-active"></span> loaded</span>
@@ -314,9 +523,10 @@ While playing: queues it — loads at the next loop boundary.">PATTERNS IN RAM</
     </div>
 
     <!-- ── 5. RAM / ENCODING DETAIL ───────────────────────────────────────── -->
-    <div class="seq-hex-panel" id="seqHexPanel">
-      <div class="seq-hex-hdr">Z-80 RAM &#8212; PATTERN ENCODING</div>
-      <div id="seqHexContent"></div>
+    <div class="panel seq-hex-panel section-collapsible" id="seqHexPanel">
+      <div class="section-heading"><button type="button" class="section-toggle" id="seqHexToggle"
+        aria-expanded="false">Z-80 RAM Usage Info</button> <span class="note section-open-only" id="seqHeapInfo"></span></div>
+      <div id="seqHexContent" class="section-open-only"></div>
     </div>
 
   </div><!-- /pattern_editor_tab -->
@@ -326,12 +536,11 @@ While playing: queues it — loads at the next loop boundary.">PATTERNS IN RAM</
     <div style="display: flex; flex-direction: column;
             justify-content: space-between;">
 
-      <div>
-        <input type="button" value="Clear" id="log_clear" data-tooltip="btn_clear_log" />
-        |
-        <input type="checkbox" id="show_sysex" data-tooltip="checkbox_show_sysex" />Show Sysex
-        |
-
+      <div class="toolbar">
+        <div class="toolbar-group">
+          <input type="button" class="ctl-1" value="Clear" id="log_clear" data-tooltip="btn_clear_log" />
+          <input type="button" id="show_sysex" class="ctl-1" value="Show SysEx Off" data-tooltip="checkbox_show_sysex" />
+        </div>
       </div>
       <textarea id="midi_log"></textarea>
     </div>
@@ -339,61 +548,46 @@ While playing: queues it — loads at the next loop boundary.">PATTERNS IN RAM</
 
   <!-- LIBRARIAN page -->
   <div id="librarian_tab" class="main_section" style="display:none;">
-    <div id="librarian_auth_notice" style="text-align: center; padding: 40px 20px;">
-      <div
-        style="max-width: 600px; margin: 0 auto 30px auto; text-align: left; padding: 15px; background: #333; border-radius: 4px; line-height: 1.5;">
-        <strong>How the Librarian works:</strong>
-        <p style="margin: 8px 0;">The Librarian connects to your Google Drive to store and retrieve your Luma-1 sounds
-          securely.</p>
-        <ul style="margin: 8px 0; padding-left: 20px;">
-          <li><strong>Open:</strong> Use the Google Picker to select audio files or banks from anywhere in your Drive.
-          </li>
-          <li><strong>Save:</strong> Save your work to any folder you choose.</li>
-          <li><strong>Secure:</strong>Note this app only has access to the specific files you select or create.</li>
-        </ul>
-      </div>
-      <p>Please login to access your personal sound library.</p>
-      <input type="button" value="Login with Google" onclick="login()" />
-    </div>
-    <div id="librarian_content" style="display: none;">
+    <div id="librarian_content">
       <!-- Content populated by luma_librarian.js updateLibrarianUI() -->
     </div>
   </div> <!-- Librarian-->
 
   <!-- FIRMWARE page -->
   <div id="firmware_tab" class="main_section" style="display:none;">
-    <div style="padding: 20px; max-width: 600px;">
-      <h2>Firmware Management</h2>
+    <div class="firmware_page">
+      <div class="section-heading">Firmware Management</div>
 
-      <div style="background-color: #333; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
-        <div style="margin-bottom: 10px;">
-          <strong>Device Version:</strong> <span id="current_firmware_version_tab">Scanning...</span>
+      <div class="panel">
+        <div><span class="info_label">Device Version</span> <span class="info_value" id="current_firmware_version_tab">Scanning...</span></div>
+        <div style="margin-top: var(--space-s);"><span class="info_label">Latest Online</span> <span class="info_value" id="latest_firmware_version">Unknown</span></div>
+
+        <hr class="section-rule" style="border-color: #555;">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <input type="button" id="check_firmware_btn" class="ctl-2" value="Check for Updates" onclick="checkLatestFirmware(event)" />
+            <label class="field" for="firmware_version_select"><span class="info_label">Select Version</span>
+              <select id="firmware_version_select" class="ctl-2" onchange="updateDownloadLink()">
+                <option value="">-- Check for Updates First --</option>
+              </select>
+            </label>
+          </div>
         </div>
-        <div style="margin-bottom: 20px;">
-          <strong>Latest Online:</strong> <span id="latest_firmware_version">Unknown</span>
+        <div class="toolbar" style="margin-top: var(--space-s);">
+          <div class="toolbar-group toolbar-end">
+            <input type="button" id="download_selected_firmware_btn" class="ctl-2" value="Download Selected Version" disabled
+              onclick="downloadSelectedFirmware()" />
+            <input type="button" id="flash_selected_firmware_btn" value="Flash to Device" disabled
+              onclick="flashSelectedFirmware()" class="red_button device_write" />
+          </div>
         </div>
 
-        <div style="margin-bottom: 20px; border-top: 1px solid #555; padding-top: 15px;">
-          <label for="firmware_version_select">Select Version:</label>
-          <select id="firmware_version_select" onchange="updateDownloadLink()" style="margin-left: 10px; width: 200px;">
-            <option value="">-- Check for Updates First --</option>
-          </select>
-          <br><br>
-          <input type="button" id="download_selected_firmware_btn" value="Download Selected Version" disabled
-            onclick="downloadSelectedFirmware()" />
-          &nbsp;&nbsp;
-          <input type="button" id="flash_selected_firmware_btn" value="Flash to Device" disabled
-            onclick="flashSelectedFirmware()" class="red_button" />
-        </div>
-
-        <input type="button" id="check_firmware_btn" value="Check for Updates" onclick="checkLatestFirmware(event)" />
-
-        <div id="firmware_status" style="margin-top: 15px; min-height: 20px; font-weight: bold;">
+        <div id="firmware_status" style="margin-top: var(--space-m); min-height: 20px; font-weight: bold;">
           <!-- Status messages will appear here -->
         </div>
 
-        <div id="firmware_progress_container" style="display:none; margin-top: 20px;">
-          <div style="display:flex; justify-content: space-between; margin-bottom: 5px;">
+        <div id="firmware_progress_container" style="display:none; margin-top: var(--space-m);">
+          <div style="display:flex; justify-content: space-between; margin-bottom: var(--space-xs);">
             <span id="firmware_progress_label">Flashing...</span>
             <span id="firmware_progress_percent">0%</span>
           </div>
@@ -405,7 +599,7 @@ While playing: queues it — loads at the next loop boundary.">PATTERNS IN RAM</
         </div>
       </div>
 
-      <div class="info_box" style="font-size: 0.9em; color: #ccc;">
+      <div class="note info_box" style="margin-top: var(--space-l);">
         <p>Checking against the official GitHub repository.<br>
           <a href="https://github.com/joebritt/luma1/tree/main/TeensyCode" target="_blank">Visit Repository</a>
         </p>
@@ -416,20 +610,16 @@ While playing: queues it — loads at the next loop boundary.">PATTERNS IN RAM</
 
   <!-- FOOTER -->
   <div>
-    <hr>
-    <a href="mailto:gregsimon@gmail.com">Feedback</a>
-    |
-    <a href="policy.html">Privacy Policy</a>
-    |
-    <a href="terms.html">Terms of Service</a>
-    |
-    <a href="https://github.com/gregsimon/luma-tools">GitHub</a>
-    |
-    Luma-1 firmware <span id="firmware_version">??</span>
-    |
-    SN: <span id="serial_number">??</span>
-    |
-    Luma-Tools deployed on: <span id="deployed_date"></span>
+    <hr class="section-rule">
+    <div class="note footer">
+      <a href="mailto:gregsimon@gmail.com">Feedback</a>
+      <a href="policy.html">Privacy Policy</a>
+      <a href="terms.html">Terms of Service</a>
+      <a href="https://github.com/gregsimon/luma-tools">GitHub</a>
+      <span>Luma-1 firmware <span id="firmware_version">??</span></span>
+      <span>SN <span id="serial_number">??</span></span>
+      <span>Luma-Tools deployed on <span id="deployed_date"></span></span>
+    </div>
   </div>
 
 
@@ -441,19 +631,25 @@ While playing: queues it — loads at the next loop boundary.">PATTERNS IN RAM</
   let ht;
   document.addEventListener('mouseover',e=>{
     const el=e.target.closest('[data-tip]');
-    if(!el){tip.style.display='none';return;}
+    if(!el){tip.style.display='none';tip.el=null;return;}
     clearTimeout(ht);
+    if(el===tip.el&&tip.style.display==='block') return; // moving within it: as it is
+    tip.el=el;
     tip.textContent=el.dataset.tip;
+    // More than text for some tips (a pattern's grid): luma_sequencer.js's seqTipExtra
+    const extra=typeof seqTipExtra==='function'?seqTipExtra(el):'';
+    if(extra) tip.insertAdjacentHTML('beforeend',extra);
+    tip.classList.toggle('seq-tip-wide',!!extra);
     tip.style.display='block';
   });
   document.addEventListener('mousemove',e=>{
     if(tip.style.display==='none')return;
     const x=e.clientX+14,y=e.clientY+14,r=tip.getBoundingClientRect();
-    tip.style.left=(x+r.width>window.innerWidth?e.clientX-r.width-8:x)+'px';
-    tip.style.top=(y+r.height>window.innerHeight?e.clientY-r.height-8:y)+'px';
+    tip.style.left=Math.max(4,x+r.width>window.innerWidth?e.clientX-r.width-8:x)+'px';
+    tip.style.top=Math.max(4,y+r.height>window.innerHeight?e.clientY-r.height-8:y)+'px';
   });
   document.addEventListener('mouseout',e=>{
-    if(e.target.closest('[data-tip]')) ht=setTimeout(()=>tip.style.display='none',120);
+    if(e.target.closest('[data-tip]')) ht=setTimeout(()=>{tip.style.display='none';tip.el=null;},120);
   });
 })();
 </script>

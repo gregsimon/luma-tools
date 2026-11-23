@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 test('clip-test: select subset of sample and drag to slot', async ({ page }) => {
+  // Tall enough that the editor and slot 2 are both on screen for the drag
+  await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto('/luma1/');
 
   // 1. Initialize editor with a known test sample (0 to 199)
@@ -63,7 +65,8 @@ test('clip-test: select subset of sample and drag to slot', async ({ page }) => 
 
   await page.mouse.move(canvasCenter.x, canvasCenter.y);
   await page.mouse.down();
-  await page.mouse.move(slot2Center.x, slot2Center.y, { steps: 5 });
+  // Small steps: the drag starts on the first one, which must still be over the editor
+  await page.mouse.move(slot2Center.x, slot2Center.y, { steps: 20 });
   await page.mouse.up();
 
   // 4. Verify Slot 2 has the correct subset

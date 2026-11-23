@@ -1,0 +1,83 @@
+/* Luma-Mu editor: what isn't in the Luma-1 page's stylesheet (../../css/luma.css),
+   which carries the design language (see DESIGN.md) */
+
+/* Inside the Luma Tools page the editor sits under its tabs, on its margins */
+.embedded body { margin: 0; }
+.embedded .mu_footer { display: none; }
+/* Opened on its own, the logotype is at the top right, its top on row 1's control tops;
+   in the app, it's in the app's tab bar */
+.editor_tools { position: relative; padding-right: calc(24px * 257 / 32 + var(--space-m)); }
+.editor_logo { position: absolute; top: 0; right: 0; width: calc(24px * 257 / 32); height: 24px; }
+.embedded .editor_tools { padding-right: 0; }
+.embedded .editor_logo { display: none; }
+#sample_editor_tab { display: block; }
+
+/* Buttons look like the Luma-1 page's (its buttons are <input type="button">) */
+button {
+  background-color: rgb(15, 15, 15);
+  color: rgb(236, 221, 223);
+  border: 1px solid rgb(138, 138, 138);
+  padding-left: var(--control-pad-x);
+  padding-right: var(--control-pad-x);
+  white-space: nowrap;
+}
+button:disabled, select:disabled, input:disabled { opacity: .4; cursor: default; }
+button.loop_active { background-color: rgb(138, 138, 138); color: black; }
+/* The condensed face has no × or −: these glyphs come from the system font */
+.square, .clear-box { font-family: system-ui, sans-serif; }
+.square { width: 24px; padding: 0; }
+input[type="number"].numeric { padding: 1px 2px; }
+output { font-variant-numeric: tabular-nums; min-width: 36px; }
+[hidden] { display: none !important; }
+
+/* The waveform and its scrollbar, with Clear at its top right */
+.editor_waveform { position: relative; height: auto; overflow: hidden; }
+.editor_waveform canvas { display: block; width: 100%; touch-action: none; }
+#editor_canvas { height: 220px; cursor: crosshair; }
+#scrollbar_canvas { height: 14px; cursor: grab; border-top: 1px solid rgb(51, 51, 51); }
+.clear-box {
+  position: absolute; top: var(--space-xs); right: var(--space-xs);
+  width: 18px; height: 18px; padding: 0; line-height: 15px; font-size: 15px;
+}
+.clear-box:disabled { pointer-events: none; }
+.drag-over { outline: 2px solid rgb(46, 155, 214); }
+
+/* Sample Editor rows, spaced as on the Luma-1 page */
+.sample_toolbar { margin-top: var(--row-gap); }
+.emu_controls:not([hidden]) { display: inline-flex; }
+#editor_pitch, #slot_pitch { width: 100px; }
+#emu_pitchval { min-width: 90px; color: #e08a2e; }
+#selection_status.over-capacity { color: #e0a060; }
+
+/* Low-Pass Gate: opens and closes like the Drum Synth */
+.processor > summary { list-style: none; cursor: pointer; user-select: none; }
+.processor > summary::-webkit-details-marker { display: none; }
+.processor > summary::before { content: "▸ "; }
+.processor[open] > summary::before { content: "▾ "; }
+.processor[open] > summary { margin-bottom: var(--space-s); }
+.processor .toolbar + canvas, .processor canvas + .toolbar { margin-top: var(--space-s); }
+#percussion_canvas { display: block; width: 100%; height: 64px; background: rgb(41, 41, 41); border: 1px solid rgb(51, 51, 51); box-sizing: border-box; }
+
+/* Voice Bank: the slots' Clear and Edit sit on their waveforms */
+#slot_container li { position: relative; min-width: 0; }
+#slot_container li.selected-slot { border-color: rgb(138, 138, 138); }
+#slot_container canvas { display: block; cursor: pointer; }
+#slot_container .clear-box { top: var(--space-xs); right: auto; left: var(--space-xs); }
+#slot_container .slot-edit {
+  position: absolute; bottom: var(--space-xs); left: var(--space-xs);
+  font-size: var(--text-small); opacity: 0;
+}
+#slot_container li:hover .slot-edit, #slot_container li:focus-within .slot-edit { opacity: 1; }
+.selection-drop-target { outline: 2px solid rgb(46, 155, 214); outline-offset: -2px; }
+.slot-pitch-row { margin-top: var(--row-gap); }
+#slot_pitch_status { min-width: 0; }
+
+#app_status { min-height: 1em; margin: var(--space-m) 0 0; }
+#app_status.error { color: #ff4d4d; }
+.mu_footer { margin-top: var(--space-l); }
+
+.editor-gesture-active { user-select: none; }
+
+dialog { border: 1px solid rgb(138, 138, 138); background: rgb(24, 24, 24); color: rgb(190, 190, 190); padding: var(--space-m); }
+dialog::backdrop { background: #0008; }
+dialog form { justify-content: flex-end; }

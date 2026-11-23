@@ -6,12 +6,12 @@ test('Zero-Crossing Snapping Behavior', async ({ page }) => {
   const snapButton = page.locator('#zero_crossing_snap_button');
   
   // 1. Verify initial state of Snap Zero button
-  await expect(snapButton).toHaveValue('Snap Zero: Off');
+  await expect(snapButton).toHaveValue('Snap Zero Off');
   await expect(snapButton).not.toHaveClass(/loop_active/);
 
   // 2. Click to toggle ON
   await snapButton.click();
-  await expect(snapButton).toHaveValue('Snap Zero: On');
+  await expect(snapButton).toHaveValue('Snap Zero On');
   await expect(snapButton).toHaveClass(/loop_active/);
 
   // 3. Initialize editor with controlled alternating data

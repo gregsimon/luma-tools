@@ -53,6 +53,26 @@ test.describe('Waveform Zoom and Scroll', () => {
     expect(zoom).toBeCloseTo(1.0);
   });
 
+  test("'o' zooms all the way out and keeps the selection", async ({ page }) => {
+    await page.evaluate('editor_in_point = 100; editor_out_point = 200');
+    for (let i = 0; i < 5; i++) await page.keyboard.press('+');
+    expect(await page.evaluate('editorZoomLevel')).toBeGreaterThan(2);
+
+    await page.keyboard.press('o');
+    expect(await page.evaluate('editorZoomLevel')).toBe(1.0);
+    expect(await page.evaluate('editorViewStart')).toBe(0);
+    expect(await page.evaluate('[editor_in_point, editor_out_point]')).toEqual([100, 200]);
+  });
+
+  test('typing in a text field is not a shortcut', async ({ page }) => {
+    await page.keyboard.press('+');
+    const zoom = await page.evaluate('editorZoomLevel');
+    await page.fill('#sample_name', '');
+    await page.locator('#sample_name').pressSequentially('loop o-+ 2');
+    await expect(page.locator('#sample_name')).toHaveValue('loop o-+ 2');
+    expect(await page.evaluate('editorZoomLevel')).toBe(zoom);
+  });
+
   test('scrolling via scrollbar', async ({ page }) => {
     // Zoom in first so we have something to scroll
     await page.keyboard.press('+');

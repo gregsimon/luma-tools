@@ -89,7 +89,7 @@ function createEditorDragGhost() {
   Object.assign(editorDragGhost.style, {
     position: 'fixed', zIndex: '10000', width: '230px', padding: '8px',
     pointerEvents: 'none', background: 'rgba(40,39,43,.85)', opacity: '.82',
-    border: '1px solid #aaa4b7', borderRadius: '6px', color: '#f4f2f7',
+    border: '1px solid rgb(138,138,138)', borderRadius: '3px', color: 'rgb(236,221,223)',
     boxShadow: '0 6px 20px rgba(0,0,0,.3)', font: '13px sans-serif',
   });
   const waveform = document.createElement('canvas');
@@ -97,7 +97,7 @@ function createEditorDragGhost() {
   waveform.height = 58;
   waveform.style.cssText = 'display:block;width:230px;height:58px;pointer-events:none';
   const ctx = waveform.getContext('2d');
-  ctx.strokeStyle = '#aaa4b7';
+  ctx.strokeStyle = 'rgb(214,214,214)';
   drawWaveform(230, 58, ctx, editorSampleData, editorSampleLength,
     editor_in_point, editor_out_point - editor_in_point + 1);
   const label = document.createElement('div');
@@ -129,6 +129,7 @@ function cancelEditorGesture() {
   if (editorDragGhost) editorDragGhost.remove();
   editorDragGhost = null;
   if (gesture) {
+    if (gesture.kind === 'chopEdge' && typeof chopMouseUp === 'function') chopMouseUp();
     gesture.canvas.style.cursor = '';
     if (gesture.canvas.hasPointerCapture(gesture.pointerId)) {
       gesture.canvas.releasePointerCapture(gesture.pointerId);
@@ -203,6 +204,10 @@ function moveEditorGesture(event) {
   gesture.clientX = event.clientX;
   gesture.clientY = event.clientY;
   if (event.cancelable) event.preventDefault();
+  if (gesture.kind === 'chopEdge') {
+    chopMouseMove(editorPointerPosition(event, gesture.canvas).x, gesture.canvas.width);
+    return;
+  }
   if (gesture.kind === 'pending') {
     resolvePendingGesture(gesture, event);
     if (gesture.kind === 'pending') return;
@@ -257,7 +262,9 @@ function endEditorGesture(event, pointerId = event.pointerId) {
   // The release coordinates are authoritative even if no move/hover reached the card.
   const destination = valid && gesture.kind === 'copy'
     ? editorSlotAtPoint(event.clientX, event.clientY) : null;
-  if (valid && gesture.kind === 'pending') {
+  if (valid && gesture.kind === 'pending' && gesture.chopRegion) {
+    // A click on an Auto Chop sound selects it, and leaves it selected
+  } else if (valid && gesture.kind === 'pending') {
     if (typeof stopPlayingSound === 'function') stopPlayingSound();
     const sample = editorSnapEndpoint(gesture.anchor, gesture.anchor, event);
     setEditorRange(sample, sample);
@@ -291,6 +298,19 @@ function initSelectionControls() {
     const outX = (editor_out_point + 1 - editorViewStart) * canvas.width / visible;
     // Ctrl always means copy, even over handles, gutters or unselected audio.
     let kind = event.ctrlKey ? 'copy' : event.altKey || event.metaKey ? 'slide' : 'range';
+    // Auto Chop (../js/luma_chop.js): on an edge between sounds, moves it; on a
+    // sound, selects it, and a drag down then carries it to a slot
+    const chop = kind === 'range' && typeof chopMouseDown === 'function' ? chopMouseDown(point.x, canvas.width) : null;
+    if (chop === 'edge') {
+      beginEditorGesture(event, 'chopEdge', canvas).canvas.style.cursor = 'ew-resize';
+      return;
+    }
+    if (chop === 'region') {
+      notifyEditorRange();
+      beginEditorGesture(event, 'pending', canvas).chopRegion = true;
+      canvas.style.cursor = 'grabbing';
+      return;
+    }
     if (kind === 'range') {
       if (point.y <= 20 && point.x >= inX - 6 && point.x <= inX + 20) kind = 'in';
       else if (point.y >= canvas.height - 20 && point.x >= outX - 20 && point.x <= outX + 6) kind = 'out';
@@ -317,9 +337,20 @@ function initSelectionControls() {
   canvas.addEventListener('pointermove', event => {
     const point = editorPointerPosition(event);
     editorMouseX = point.x;
-    if (!editorGesture) canvas.style.cursor = editorPointInSelection(point, canvas) ? 'grab' : '';
+    if (!editorGesture) {
+      canvas.style.cursor = editorPointInSelection(point, canvas) ? 'grab' : '';
+      if (typeof chopMouseMove === 'function') chopMouseMove(point.x, canvas.width);
+    }
   });
-  canvas.addEventListener('pointerleave', () => { editorMouseX = -1; if (!editorGesture) canvas.style.cursor = ''; });
+  canvas.addEventListener('pointerleave', () => {
+    editorMouseX = -1;
+    if (!editorGesture) canvas.style.cursor = '';
+    if (typeof chopMouseMove === 'function') chopMouseMove(-1, canvas.width);
+  });
+  // Auto Chop: double-click splits a sound, or joins two at their shared edge
+  canvas.addEventListener('dblclick', event => {
+    if (typeof chopDoubleClick === 'function') chopDoubleClick(editorPointerPosition(event).x, canvas.width);
+  });
   canvas.addEventListener('contextmenu', event => {
     if (event.ctrlKey || editorGesture?.kind === 'copy') event.preventDefault();
   });

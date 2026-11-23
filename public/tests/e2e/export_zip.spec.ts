@@ -1,5 +1,13 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import JSZip from 'jszip';
+
+// Save Bank on This Computer, in a browser without a save dialog, downloads the zip
+async function saveBankZipAsDownload(page: Page) {
+  await page.evaluate('delete window.showSaveFilePicker');
+  await page.click('#luma1_controls input[value="Save Bank"]');
+  await page.click('.drive-dialog .drive-sidebar-item:has-text("This Computer")');
+  await page.click('.drive-dialog .drive-primary:has-text("Save")');
+}
 
 test('export bank as zip', async ({ page }) => {
   await page.goto('/luma1/');
@@ -39,7 +47,7 @@ test('export bank as zip', async ({ page }) => {
   // 2. Start the download
   const [ download ] = await Promise.all([
     page.waitForEvent('download'),
-    page.click('input[value="Export Bank as Zip..."]')
+    saveBankZipAsDownload(page)
   ]);
 
   // 3. Verify filename
@@ -63,8 +71,11 @@ test('export bank as zip', async ({ page }) => {
   const bassFolder = zip.folder('BASS');
   expect(bassFolder).not.toBeNull();
   
+  // The .bin is what the slot plays. original_binary (DEADBEEF) no longer
+  // matches it, so it isn't used: saving a stale original is how chopped banks
+  // came back as the whole multisample.
   const bassBin = await bassFolder?.file('bass-drum.bin')?.async('uint8array');
-  expect(bassBin).toEqual(new Uint8Array([0xDE, 0xAD, 0xBE, 0xEF]));
+  expect(bassBin).toEqual(new Uint8Array(1024).fill(127));
   
   const bassWav = bassFolder?.file('bass-drum.wav');
   expect(bassWav).not.toBeNull();
@@ -76,7 +87,7 @@ test('export bank as zip', async ({ page }) => {
   const snareWav = snareFolder?.file('snare-drum.wav');
   expect(snareWav).not.toBeNull();
   
-  // SNARE had no original_binary, so no .bin should be present
-  const snareBin = snareFolder?.file('snare-drum.bin');
-  expect(snareBin).toBeNull();
+  // SNARE had no original_binary: its .bin is its sound
+  const snareBin = await snareFolder?.file('snare-drum.bin')?.async('uint8array');
+  expect(snareBin).toEqual(new Uint8Array(2048).fill(64));
 });

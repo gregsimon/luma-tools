@@ -6,7 +6,7 @@ const SLOT_ORDER = [7, 6, 1, 0, 2, 3, 5, 4];
 const lumamu_slot_names = ['SLOT 3','SLOT 2','SLOT 4','SLOT 5','SLOT 7','SLOT 6','SLOT 1','SLOT 0'];
 const slot_names = lumamu_slot_names;
 const slot_waveform_fg = 'rgb(214,214,214)', slot_waveform_bg = 'rgb(41,41,41)';
-const editor_waveform_fg = '#aaa4b7', editor_waveform_bg = '#28272b', drag_handle_color = 'rgb(46,155,214)';
+const editor_waveform_fg = 'rgb(214,214,214)', editor_waveform_bg = 'rgb(41,41,41)', drag_handle_color = 'rgb(46,155,214)';
 const drag_gutter_pct = 0.1;
 let actx, playingSound = null, playbackStartTime = 0, animationFrameId = null;
 let editorSampleData = null, editorSampleLength = 0, editor_in_point = 0, editor_out_point = -1;
@@ -14,7 +14,11 @@ let editorZoomLevel = 1, editorViewStart = 0, editorMouseX = -1, sampleName = 'u
 let editorSound = null, editorPitch = 0, selectedSlotId = 7;
 let isImporting = false, currentDropZone = null, snapToZeroCrossing = false, shiftDown = false;
 let isDraggingEndpoint = false, isDraggingWaveform = false, isDraggingSelection = false;
-let binaryFormat = 'ulaw_u8';
+// A .bin opened in the editor: its bytes and the format they're read in, while
+// the editor still holds the sound made from them (Raw Sample Format can change it)
+let rawSample = null;
+// The Drum Synth (../js/luma_drumsynth.js) always makes a whole slot
+const DS_FIXED_LENGTH = '16k';
 let bank = Array.from({length:10},(_,id)=>emptySlot(id));
 const undoHistory = [];
 function de(id) { return document.getElementById(id); }
@@ -38,7 +42,7 @@ function luma1_init() {
     li.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();li.classList.remove('selection-drop-target');if(e.dataTransfer.files.length){importFiles(e.dataTransfer.files,id);return;}const src=e.dataTransfer.getData('text/plain');if(/^(255|[0-7])$/.test(src))copyWaveFormBetweenSlots(Number(src),id);});
     for(const picker of [de('slotId_mu'),de('repitch_slot')])picker.add(new Option(`SLOT ${key}`,id));
   });
-  initSelectionControls();initEditorControls();initEmuControls();
+  initSelectionControls();initEditorControls();initEmuControls();initChopControls();initDrumSynth();
   de('open_file').onchange=e=>{importFiles(e.target.files);e.target.value='';};
   window.addEventListener('resize',()=>{resizeCanvasToParent();redrawAllWaveforms();drawLpgPreview();});
   window.addEventListener('keydown',handleKeyboard);
@@ -64,12 +68,13 @@ function updateStatusBar() {
   de('editor_pitch').value=editorPitch;de('editor_pitch_value').textContent=`${editorPitch.toFixed(1)} st`;
   de('selection_status').textContent=!loaded?'Drop audio above to begin.':length>16384?`${length.toLocaleString()} samples — shorten the selection or use Fit.`:`${(length/LUMA_REFERENCE_RATE).toFixed(3)} s · ${Math.round(length/16384*100)}% of slot`;
   de('selection_status').classList.toggle('over-capacity',length>16384);de('fit_selection').hidden=length<=16384;
-  for(const id of ['editor_preview','clear_editor','editor_crop_selection','editor_zoom_in','editor_zoom_out','editor_pitch','editor_pitch_reset','export_selection','percussion_before','percussion_preview','percussion_apply','percussion_make_hit','percussion_decay','percussion_damping'])de(id).disabled=!loaded||isImporting;
+  for(const id of ['editor_preview','clear_editor','editor_crop_selection','editor_zoom_in','editor_zoom_out','editor_pitch','editor_pitch_reset','export_selection','shell_save_sample','percussion_before','percussion_preview','percussion_apply','percussion_make_hit','percussion_decay','percussion_damping'])de(id).disabled=!loaded||isImporting;
   de('clear_editor').disabled=!loaded&&!isImporting;
   de('copy_selection_mu').disabled=!loaded||length>16384||isImporting;
   de('function_picker').disabled=!loaded||isImporting;
+  const raw=!!rawSample&&editorSound===rawSample.sound;de('binaryFormat').disabled=!raw||isImporting;if(raw)de('binaryFormat').value=rawSample.format;
   de('editor_undo').disabled=!undoHistory.length||isImporting;de('editor_undo').title=undoHistory.length?'Undo '+undoHistory.at(-1).label:'Nothing to undo';
-  for(const id of SLOT_ORDER){de('clear_slot_'+id).disabled=!bank[id].sampleLength;de('canvas_slot_'+id).parentElement.classList.toggle('selected-slot',id===selectedSlotId);}
+  for(const id of SLOT_ORDER){const clr=de('clear_slot_'+id);if(clr)clr.disabled=!bank[id].sampleLength;const cvs=de('canvas_slot_'+id);if(cvs?.parentElement)cvs.parentElement.classList.toggle('selected-slot',id===selectedSlotId);}
   updateSlotPitchControls();
 }
 function pushUndo(label) {
@@ -91,6 +96,8 @@ function handleKeyboard(e) {
   if(document.querySelector('dialog[open]'))return;
   if(e.key==='Escape'){cancelEditorGesture();stopPlayingSound();return;}
   if(editableText(e.target))return;
+  // Auto Chop's keys, while the mouse is over the waveform
+  if(typeof chopHandleKey==='function'&&chopHandleKey(e))return;
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();if(!e.repeat&&!e.shiftKey)undoEdit();return;}
   if(e.key===' '){
     if(e.target?.matches('input[type=checkbox],summary,select'))return;

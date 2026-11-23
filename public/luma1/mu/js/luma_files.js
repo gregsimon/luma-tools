@@ -30,13 +30,40 @@ function ensureEditorFits(sound) {
     throw new Error('This audio is too long or too short for the editor. Trim it before importing.');
   return sound;
 }
+// A Luma-Mu slot is always 16 KB of 8-bit uLaw: a shorter sound ends in silence
+const SLOT_BYTES = 16384;
+let slotSilenceByte = null;
+function slotBytes(bytes) {
+  if (!bytes.length || bytes.length > SLOT_BYTES) throw new Error('This sound does not fit a 16 KB slot.');
+  if (slotSilenceByte === null) slotSilenceByte = LumaSound.render(LumaSound.create([0], LUMA_REFERENCE_RATE), LUMA_REFERENCE_RATE, 0).bytes[0];
+  const out = new Uint8Array(SLOT_BYTES).fill(slotSilenceByte);
+  out.set(bytes);
+  return out;
+}
 function preparedSlot(id, sound, name, pitch = 0) {
   validatePitch(pitch);
   const rendered = LumaSound.render(sound, LUMA_REFERENCE_RATE, pitch);
-  if (!rendered.bytes.length || rendered.bytes.length > 16384)
+  if (!rendered.bytes.length || rendered.bytes.length > SLOT_BYTES)
     throw new Error(cleanName(name) + ' does not fit a slot. Open it in the editor and select a shorter section.');
   return {...emptySlot(id), source:sound, name:cleanName(name), pitch, previewPitch:pitch,
-    sampleData:rendered.bytes, sampleLength:rendered.bytes.length};
+    sampleData:slotBytes(rendered.bytes), sampleLength:SLOT_BYTES, soundLength:rendered.bytes.length};
+}
+// A raw sample's bytes, read as format (see ../js/luma_binformat.js), at the Luma-Mu's rate.
+// uLaw keeps its exact bytes; PCM is converted to uLaw when it goes to a slot.
+function rawSampleSound(bytes, format) {
+  if (format === 'ulaw_u8') return ensureEditorFits(LumaSound.fromBytes(bytes, LUMA_REFERENCE_RATE));
+  return ensureEditorFits(LumaSound.create(Float32Array.from(bytes, BINARY_FORMAT_DECODERS[format]), LUMA_REFERENCE_RATE));
+}
+// Raw Sample Format: read the .bin in the editor again
+function changeBinFormat() {
+  if (!rawSample || editorSound !== rawSample.sound) return;
+  guarded(() => {
+    const format = de('binaryFormat').value, sound = rawSampleSound(rawSample.bytes, format);
+    loadEditorSound(sound, sampleName, editorPitch);
+    rawSample = {...rawSample, format, sound};
+    updateStatusBar();
+    showMessage('Read as ' + de('binaryFormat').selectedOptions[0].text + '.');
+  });
 }
 function blankBank() { return Array.from({length:10}, (_, id) => emptySlot(id)); }
 function commitBank(staged, name, label) {
@@ -144,12 +171,12 @@ function chooseRomHalf(generation) {
 }
 async function stageRom(data,name,generation,targetSlotId) {
   const bytes=new Uint8Array(data);
-  if(bytes.length>=1&&bytes.length<=16384) {
-    const id=targetSlotId??SLOT_ORDER.find(id=>!bank[id].sampleLength);
-    if(id===undefined)throw new Error('All slots are occupied. Drop this BIN on a slot to replace it.');
-    return {kind:'slot',slot:preparedSlot(id,LumaSound.fromBytes(bytes,LUMA_REFERENCE_RATE),withoutExtension(name))};
+  // Any .bin that isn't a ROM image is one sound, read the way it was most likely written
+  if(![131072,262144].includes(bytes.length)) {
+    const format=detectBinaryFormat(bytes), sound=rawSampleSound(bytes,format);
+    if(targetSlotId===null)return {kind:'editor',sound,name:withoutExtension(name),raw:{bytes,format}};
+    return {kind:'slot',slot:preparedSlot(targetSlotId,sound,withoutExtension(name))};
   }
-  if(![131072,262144].includes(bytes.length))throw new Error('ROM files must be 128 KB, 256 KB, or a single sound of 1–16,384 bytes.');
   if(targetSlotId!==null)throw new Error('Drop a complete ROM on the editor to load its bank.');
   const half=bytes.length===262144?await chooseRomHalf(generation):0;
   if(half===null)return null;
@@ -229,7 +256,7 @@ async function importFiles(fileList,targetSlotId=null) {
       ?{kind:'editor',sound,name:withoutExtension(file.name)}:{kind:'slot',slot:preparedSlot(targetSlotId,sound,withoutExtension(file.name))};}
     if(!staged||!importStillCurrent(generation))return false;
     isImporting=false;
-    if(staged.kind==='editor')loadEditorSound(staged.sound,staged.name,0);
+    if(staged.kind==='editor'){loadEditorSound(staged.sound,staged.name,0);rawSample=staged.raw?{...staged.raw,sound:staged.sound}:null;updateStatusBar();}
     else if(staged.kind==='slot'){pushUndo('load slot');bank[staged.slot.id]=staged.slot;selectedSlotId=staged.slot.id;refreshAll();}
     else if(staged.kind==='project')commitProject(staged);
     else commitBank(staged.bank,staged.name,'load bank');

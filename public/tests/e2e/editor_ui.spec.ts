@@ -169,3 +169,28 @@ test('editor selection and basic functions', async ({ page }) => {
   expect(shift % 1024).toBe(0);
   expect(shift).toBeGreaterThan(0);
 });
+
+test('the bank still shows after playing a pattern on the Pattern Editor', async ({ page }) => {
+  await page.goto('/luma1/');
+  await page.evaluate(() => {
+    for (let i = 0; i < 8; i++) {
+      // @ts-ignore
+      bank[i].sampleData = new Uint8Array(4096).map((_, j) => (j * (i + 3)) & 0xff);
+      // @ts-ignore
+      bank[i].sampleLength = 4096;
+    }
+    // @ts-ignore
+    redrawAllWaveforms();
+  });
+  const widths = () => page.evaluate(() =>
+    [...Array(8).keys()].map(i => (document.getElementById('canvas_slot_' + i) as HTMLCanvasElement).width));
+
+  await page.click('#pattern_editor_tab_button');
+  await page.click('#seqPlayBtn');
+  await page.waitForTimeout(500);
+  // Resizing while the Sample Editor is hidden mustn't blank it either
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.click('#sample_editor_tab_button');
+
+  for (const w of await widths()) expect(w).toBeGreaterThan(100);
+});

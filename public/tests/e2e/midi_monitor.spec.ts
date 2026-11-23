@@ -56,10 +56,10 @@ test('midi monitor: message logging and filtering', async ({ page }) => {
   await expect(midiLog).toContainText('Note OFF  C6 vel=0');
 
   // 6. Test Sysex filtering
-  const showSysexCheckbox = page.locator('#show_sysex');
-  
-  // Ensure sysex checkbox is UNCHECKED by default
-  await showSysexCheckbox.uncheck();
+  const showSysex = page.locator('#show_sysex');
+
+  // Show SysEx is off by default
+  await expect(showSysex).toHaveValue('Show SysEx Off');
 
   // Simulate Sysex message [0xf0, 0x01, 0x02, 0xf7]
   await page.evaluate(() => {
@@ -70,8 +70,9 @@ test('midi monitor: message logging and filtering', async ({ page }) => {
   // Verify Sysex is NOT in the log
   await expect(midiLog).not.toContainText('f0 1 2 f7');
 
-  // Check the box
-  await showSysexCheckbox.check();
+  // Turn it on
+  await showSysex.click();
+  await expect(showSysex).toHaveValue('Show SysEx On');
 
   // Simulate Sysex message again
   await page.evaluate(() => {
@@ -82,8 +83,9 @@ test('midi monitor: message logging and filtering', async ({ page }) => {
   // Verify Sysex IS in the log now
   await expect(midiLog).toContainText('f0 3 4 f7');
 
-  // Uncheck and verify new sysex doesn't appear
-  await showSysexCheckbox.uncheck();
+  // Turn it off, and new sysex doesn't appear
+  await showSysex.click();
+  await expect(showSysex).toHaveValue('Show SysEx Off');
   await page.evaluate(() => {
     // @ts-ignore
     midiIn.onmidimessage({ data: new Uint8Array([0xf0, 0x05, 0x06, 0xf7]) });

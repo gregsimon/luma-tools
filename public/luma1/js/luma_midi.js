@@ -71,7 +71,7 @@ function onMIDIMessageReceived(event) {
       var ulaw_data_ab = arrayToArrayBuffer(ulaw_data);
 
       if (reading_banks) {
-        const paddedData = applyHardwarePadding(new Uint8Array(ulaw_data_ab));
+        const paddedData = fitToSlot(reading_banks_current_slot, new Uint8Array(ulaw_data_ab));
         bank[reading_banks_current_slot].sampleData = paddedData;
         bank[reading_banks_current_slot].sampleLength = paddedData.length;
         const snInput = document.getElementById("sample_name");
@@ -86,6 +86,7 @@ function onMIDIMessageReceived(event) {
         editorSampleData = new Uint8Array(ulaw_data_ab);
         editorSampleLength = ulaw_data_ab.byteLength;
         editor_out_point = editorSampleLength - 1;
+        binaryFileRaw = null;
         binaryFileOriginal = ulaw_data_ab; // save the binary stream
       }
 
@@ -117,6 +118,10 @@ function onMIDIMessageReceived(event) {
       }
     } else if (type == CMD_RAM_BANK || type == (CMD_RAM_BANK | CMD_REQUEST)) {
       console.log(`CMD_RAM_BANK ${event.data.length} bytes`);
+      const ramName = decoder.decode(data.slice(1, 25)).split("\0")[0];
+      const ramBank = data[25];
+      if (ramRequest) { clearTimeout(ramRequest.timer); ramRequest = null; }
+      ramSetNameField(ramName.split("/").pop());
       ram_dump = data.slice(32);
       var el = de("ram_editor");
       if (el) {
@@ -128,7 +133,8 @@ function onMIDIMessageReceived(event) {
         el.innerText = hexy(ram_dump, format);
       }
       // Notify step sequencer
-      if (typeof seqOnRamReceived === 'function') seqOnRamReceived(ram_dump, 'read from Luma-1');
+      if (typeof seqOnRamReceived === 'function')
+        seqOnRamReceived(ram_dump, `Luma-1 ${ramBank === 255 ? "active RAM" : "bank " + String(ramBank).padStart(2, "0")}` + (ramName ? `: ${ramName}` : ""));
     } else {
       console.log("unsupported Luma packet type=" + type);
     }
@@ -228,72 +234,97 @@ function onMidiFailCallback(err) {
   if (mf) mf.style.display = "block";
 }
 
+// ─── Sample SysEx as the Luma-1 firmware receives it ─────────────────────────────────────────
+// (joebritt/luma1 TeensyCode/Luma1: LM_MIDI.ino mySystemExclusiveChunk / process_sysex_byte,
+//  LM_Voices.ino set_voice / needed_hw_len)
+//  1. The receiver adds 1 to the byte count when F7 arrives, without storing a byte, and takes
+//     the sample length as count - 32 (the header's sample_len field is not used). So the Luma-1
+//     sees one byte more than was sent; that last byte is whatever is in its buffer (zero after
+//     a previous load).
+//  2. set_voice() pads its 32 KB buffer from `len` with `!= 32768`: a length above 32768 never
+//     stops and hangs the Luma-1 (STAGING writes; SD bank loads clamp to 32 KB).
+//  3. When the stored byte count is a multiple of 7, F7 arrives where a group's high-bits byte is
+//     expected and the message never ends: the next message is appended to it.
+//  4. Lengths play as 2 KB (exactly 2048), 4 KB, 8 KB or 32 KB; the rest is filled with silence.
+//     TOM and CONGA always load 16 KB each. The HIHAT loops through the whole size.
+const LUMA_SYSEX_HEADER = 32;
+function lumaSizeClass(len) {
+  if (len === 2048) return 2048;
+  if (len > 2048 && len <= 4096) return 4096;
+  if (len > 4096 && len <= 8192) return 8192;
+  return 32768;
+}
+// Bytes to send for a sample of n bytes in slotId, and the length the Luma-1 will see.
+function lumaSampleSysexBody(data, n, slotId) {
+  const limit = (current_mode === "luma1") ? getSlotMaxSize(slotId) : getMaxSampleSize();
+  n = Math.min(n, limit);
+  if (!(n >= 1)) return { body: [], seen: 0, sent: 0, trimmed: 0 };
+  const ok = L => L >= 1 && L <= limit && ((LUMA_SYSEX_HEADER + L - 1) % 7) !== 0;
+  // seen length: n itself; else one more or one less in the same size class; else nearest that works
+  let seen = [n, n + 1, n - 1].find(L => ok(L) && lumaSizeClass(L) === lumaSizeClass(n));
+  if (seen === undefined) seen = [n + 1, n - 1, n - 2, n + 2].find(ok);
+  const k = seen - 1, body = new Array(k);
+  for (let i = 0; i < k; i++) body[i] = i < n ? data[i] : 0;
+  return { body, seen, sent: k, trimmed: n };
+}
+function lumaHatWarning(slotId, seen) {
+  if (current_mode !== "luma1" || slotId !== DRUM_HIHAT) return null;
+  const cls = lumaSizeClass(seen);
+  if (seen === cls) return null;
+  return `HIHAT: the Luma-1 loops the hi-hat through the whole ${cls / 1024} KB, but this sample is ` +
+    `${seen} bytes, so every loop has ${cls - seen} bytes of silence. For a seamless hi-hat use a ` +
+    `loop of exactly 4096, 8192 or 32768 bytes.`;
+}
+function lumaSampleMessage(nameBytes, bankId, slotId, data, n) {
+  const { body, seen } = lumaSampleSysexBody(data, n, slotId);
+  const binaryStream = new Array(LUMA_SYSEX_HEADER).fill(0);
+  binaryStream[0] = CMD_SAMPLE_BANK;
+  for (let i = 0; i < nameBytes.length && i < 24; i++) binaryStream[i + 1] = nameBytes[i];
+  binaryStream[25] = +bankId;
+  binaryStream[26] = +slotId;
+  binaryStream[27] = seen & 0xff;          // sample_len (not used by the firmware, filled in anyway)
+  binaryStream[28] = (seen >> 8) & 0xff;
+  for (let i = 0; i < body.length; i++) binaryStream.push(body[i]);
+  const sysx = [0xf0, 0x69].concat(pack_sysex(binaryStream, true));
+  sysx.push(0xf7);
+  return { sysx, seen };
+}
+
 function writeSampleToDevice(slotId = 255) {
   var numSamples = editor_out_point - editor_in_point + 1;
-  var ulaw_buffer = [];
-
-  for (let i = 0; i < numSamples; i++) {
-    ulaw_buffer.push(editorSampleData[editor_in_point + i]);
-  }
-
-  var binaryStream = [];
-  for (let i = 0; i < 32; i++) binaryStream.push(0x00);
-
-  binaryStream[0] = 0x01;
   const bId = de("bankId");
   const sId = de("slotId");
-  binaryStream[25] = bId ? bId.value : 0;
-  binaryStream[26] = sId ? sId.value : 0;
+  const toSlot = sId ? +sId.value : 0;
+  const data = editorSampleData.subarray(editor_in_point, editor_in_point + numSamples);
 
   const kMaxChars = 24;
   const snInput = document.getElementById("sample_name");
   sampleName = (snInput ? snInput.value : "untitled").slice(0, kMaxChars);
-  for (let i = 0; i < sampleName.length; i++)
-    binaryStream[i + 1] = sampleName.charAt(i).charCodeAt();
+  const nameBytes = Array.from(sampleName, c => c.charCodeAt(0));
 
-  for (let i = 0; i < ulaw_buffer.length; i++) binaryStream.push(ulaw_buffer[i]);
+  const { sysx, seen } = lumaSampleMessage(nameBytes, bId ? bId.value : 0, toSlot, data, numSamples);
+  if (numSamples > seen + 1) console.warn(`Sample is ${numSamples} bytes; the slot holds ${seen}`);
+  const warn = lumaHatWarning(toSlot, seen);
+  if (warn) console.warn(warn);
 
-  var ulaw_stream_7bits = pack_sysex(binaryStream, true);
-  var sysx = [0xf0, 0x69];
-  var sysx2 = sysx.concat(ulaw_stream_7bits);
-  sysx2.push(0xf7);
-
-  console.log(`Writing ${sysx2.length} to MIDI OUT`);
-  if (midiOut) midiOut.send(sysx2);
+  console.log(`Writing ${sysx.length} to MIDI OUT (Luma-1 will see ${seen} bytes)`);
+  if (midiOut) midiOut.send(sysx);
+  return { seen, warning: warn };
 }
 
 function writeSampleToDeviceSlotBank(slotId, bankId) {
   if (bank[slotId].sampleData == null) return;
 
   const fromBank = bank[slotId];
-  var numSamples = fromBank.sampleLength;
-  var ulaw_buffer = [];
-
-  for (let i = 0; i < numSamples; i++) {
-    ulaw_buffer.push(fromBank.sampleData[i]);
-  }
-
-  var binaryStream = [];
-  for (let i = 0; i < 32; i++) binaryStream.push(0x00);
-
-  binaryStream[0] = 0x01;
-  binaryStream[25] = bankId;
-  binaryStream[26] = slotId;
-
   const kMaxChars = 24;
-  let sName = fromBank.name.slice(0, kMaxChars);
+  let sName = (fromBank.name || "untitled").slice(0, kMaxChars);
   console.log(`writing ${sName.length} chars to slot ${slotId} in bank ${bankId}`);
-  for (let i = 0; i < sName.length; i++)
-    binaryStream[i + 1] = sName.charAt(i).charCodeAt();
+  const nameBytes = Array.from(sName, c => c.charCodeAt(0));
 
-  for (let i = 0; i < ulaw_buffer.length; i++) binaryStream.push(ulaw_buffer[i]);
-
-  var ulaw_stream_7bits = pack_sysex(binaryStream, true);
-  var sysx = [0xf0, 0x69];
-  var sysx2 = sysx.concat(ulaw_stream_7bits);
-  sysx2.push(0xf7);
-
-  if (midiOut) midiOut.send(sysx2);
+  if (!fromBank.sampleLength) return null;
+  const { sysx, seen } = lumaSampleMessage(nameBytes, bankId, slotId, fromBank.sampleData, fromBank.sampleLength);
+  if (midiOut) midiOut.send(sysx);
+  return lumaHatWarning(slotId, seen);
 }
 
 function writeBankToDevice() {
@@ -310,16 +341,22 @@ function writeBankToDevice() {
     buf[i + 1] = bName.charAt(i).charCodeAt();
 
   sendSysexToLuma(buf);
+  if (midiOut && typeof autosaveMarkClean === "function") autosaveMarkClean("bank"); // it's on the Luma now
 
   const write_order = [
     DRUM_CONGA, DRUM_TOM, DRUM_SNARE, DRUM_BASS, DRUM_HIHAT,
     DRUM_COWBELL, DRUM_CLAPS, DRUM_CLAVE, DRUM_TAMB, DRUM_CABASA,
   ];
+  const warnings = [];
   for (let idx = 0; idx < write_order.length; idx++) {
     var slotId = write_order[idx];
     console.log(`writing slot ${slotId} in bank ${bankId}`);
-    writeSampleToDeviceSlotBank(slotId, bankId);
+    const w = writeSampleToDeviceSlotBank(slotId, bankId);
+    if (w) warnings.push(w);
   }
+  warnings.forEach(w => console.warn(w));
+  if (warnings.length && typeof window !== "undefined" && !window.__lumaNoAlerts) alert(warnings.join("\n\n"));
+  return warnings;
 }
 
 function readBankfromDevice() {
@@ -365,32 +402,93 @@ function readSampleFromDevice() {
   sendSysexToLuma(buf);
 }
 
+// ─── Pattern RAM banks ──────────────────────────────────────────────────────────────────────
+// Bank 255 = the Luma-1's active pattern RAM; 00–99 = /RAMBANKS/NN/ on its SD card.
+// Luma-1 firmware (joebritt/luma1 LM_MIDI.ino sysex_ram_store → LM_SDCard.ino store_ram_bank):
+// for an SD bank it deletes the files in /RAMBANKS/NN/ and then opens the header's name field as
+// the FULL file path. An empty name writes nothing (the bank ends up empty), so the name must be
+// "/RAMBANKS/NN/NAME.BIN"; the field holds 23 characters, which leaves 6 for NAME.
+const RAM_NAME_CHARS = 6;
+let ramRequest = null;    // {bank, timer} while a read is waiting for the Luma-1's reply
+
+function ramBankLabel(bank) {
+  return bank === 255 ? "the active pattern RAM" : `pattern bank ${String(bank).padStart(2, "0")}`;
+}
+function ramStatus(msg, isErr) {
+  if (typeof seqShowStatus === "function") seqShowStatus(msg, isErr);
+  console.log(msg);
+}
+// The Name field (SD file name) shows only while an SD bank (00–99) is the target
+function ramUpdateNameField() {
+  const f = de("ram_bank_name_field");
+  if (f) f.style.display = ramSelectedBank() === 255 ? "none" : "";
+}
+function ramSelectedBank() {
+  const rbId = de("ram_bankId");
+  return rbId ? +rbId.value : 255;
+}
+// The name typed in the Pattern Editor, made safe for the SD card: A–Z 0–9 _ -, up to 6 characters
+function ramFileStem(defaultStem = "PATTRN") {
+  const el = de("ram_bank_name");
+  const stem = (el ? el.value : "").toUpperCase().replace(/\.BIN$/, "").replace(/[^A-Z0-9_-]/g, "").slice(0, RAM_NAME_CHARS);
+  return stem || defaultStem;
+}
+function ramSetNameField(name) {
+  const el = de("ram_bank_name");
+  if (!el || !name) return;
+  el.value = name.toUpperCase().replace(/\.BIN$/, "").replace(/[^A-Z0-9_-]/g, "").slice(0, RAM_NAME_CHARS);
+}
+// The name / path that goes into the 24-byte header field (C string, 23 characters + NUL)
+function ramHeaderName(bank) {
+  const stem = ramFileStem();
+  return bank === 255 ? stem : `/RAMBANKS/${String(bank).padStart(2, "0")}/${stem}.BIN`;
+}
+
 function readRAMfromDevice() {
   if (typeof audio_init === 'function') audio_init();
+  if (!midiOut) { ramStatus("No MIDI device selected — pick the Luma-1 under MIDI Device", true); return; }
 
+  const bank = ramSelectedBank();
   var buf = new Uint8Array(32);
   buf[0] = CMD_RAM_BANK | CMD_REQUEST;
-  const rbId = de("ram_bankId");
-  buf[25] = rbId ? rbId.value : 255;
+  buf[25] = bank;
 
+  if (ramRequest) clearTimeout(ramRequest.timer);
+  ramRequest = { bank, timer: setTimeout(() => {
+    ramRequest = null;
+    ramStatus(`No reply from the Luma-1 for ${ramBankLabel(bank)}` + (bank === 255 ? "" : " — is that bank empty on its SD card?"), true);
+  }, 5000) };
   sendSysexToLuma(buf);
+  ramStatus(`Reading ${ramBankLabel(bank)} from the Luma-1…`);
 }
 
 function writeRAMToDevice() {
   if (typeof audio_init === 'function') audio_init();
 
-  if (!ram_dump) return;
+  if (!ram_dump) { ramStatus("No pattern RAM loaded", true); return; }
+  if (!midiOut) { ramStatus("No MIDI device selected — pick the Luma-1 under MIDI Device", true); return; }
+
+  const bank = ramSelectedBank();
+  const name = ramHeaderName(bank);
+  if (bank !== 255 && typeof window !== "undefined" && !window.__lumaNoConfirm &&
+      !confirm(`Write these patterns to ${ramBankLabel(bank)} on the Luma-1's SD card as ${name.split("/").pop()}?\n\n` +
+               `The file that is in that bank now is deleted first.`)) return;
+  if (typeof seqCommitEdits === 'function' && !seqCommitEdits()) return;
 
   var buf = new Uint8Array(32 + ram_dump.length);
   buf[0] = CMD_RAM_BANK;
-  const rbId = de("ram_bankId");
-  buf[25] = rbId ? rbId.value : 255;
+  for (let i = 0; i < name.length && i < 23; i++) buf[i + 1] = name.charCodeAt(i);
+  buf[25] = bank;
 
   for (let i = 0; i < ram_dump.length; i++) {
     buf[i + 32] = ram_dump[i];
   }
 
   sendSysexToLuma(buf);
+  ramStatus(bank === 255
+    ? "Patterns sent to the Luma-1's active RAM — its sequencer restarts with them"
+    : `Patterns sent to ${ramBankLabel(bank)} on the SD card as ${name.split("/").pop()} — load it on the Luma-1 with MENU 02`);
+  if (midiOut && typeof autosaveMarkClean === "function") autosaveMarkClean("ram"); // it's on the Luma now
 }
 
 function formatMidiLogString(event) {

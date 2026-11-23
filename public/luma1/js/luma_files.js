@@ -1,5 +1,17 @@
 // File handling, drag & drop, and export functions
 
+// Pattern RAM in bank ZIPs: an 8 KB Luma-1 pattern RAM image (.bin, or .syx) may sit next to
+// BANKNAME.TXT. It is loaded into the Pattern Editor with the samples, and Export Bank as Zip
+// writes the current pattern RAM there (under the name it came with, or "<bank name>_ram.bin").
+let ram_file_name = "";
+const RAM_MAGIC_OFFSET = 0x35, RAM_MAGIC = 0x5A;   // set in every Luma-1 / LM-1 pattern RAM image
+
+// Skip macOS clutter: __MACOSX/ resource forks and dot files (.DS_Store, ._name)
+function zipEntryIsJunk(path) {
+  const base = path.split("/").pop();
+  return path.startsWith("__MACOSX/") || base[0] === ".";
+}
+
 function bankIdForName(name) {
   for (let i = 0; i < luma1_slot_names.length; i++) {
     if (name === luma1_slot_names[i]) return i;
@@ -10,14 +22,54 @@ function bankIdForName(name) {
   return -1;
 }
 
+// The .bin a bank zip holds for a slot: the sound without the Luma-1's
+// padding (original_binary), as long as that is still what the slot plays;
+// otherwise (a hi-hat flattened since, say) the slot's sound itself
+function slotBinBytes(slot) {
+  if (!slot.sampleData || !slot.sampleLength) return null;
+  const sound = slot.sampleData.subarray(0, slot.sampleLength);
+  const original = slot.original_binary && new Uint8Array(slot.original_binary);
+  if (original && original.length && original.length <= sound.length) {
+    let same = true;
+    for (let i = 0; i < sound.length && same; i++) same = sound[i] === (i < original.length ? original[i] : 0);
+    if (same) return original.slice();
+  }
+  return sound.slice();
+}
+
+// A bank zip has a .bin (the Luma's own bytes, exact) and a .wav for each
+// slot. The .bin is used unless it isn't the same length as the .wav: banks
+// saved before 2026-11-01 could have the whole original file in the .bin of
+// a slot that held only part of it (a chopped sound, a selection), while the
+// .wav had the part.
+function useSlotFiles(slotFiles) {
+  for (const [bankId, files] of Object.entries(slotFiles)) {
+    const { bin, wav } = files;
+    const useWav = wav && (!bin || bin.sampleData.length !== wav.sampleData.length);
+    const slot = bank[bankId];
+    if (useWav) {
+      slot.name = wav.name;
+      slot.sampleData = wav.sampleData;
+      slot.sample_rate = wav.rate;
+      slot.original_binary = wav.sampleData.slice().buffer;
+    } else {
+      slot.name = bin.name;
+      slot.sampleData = bin.sampleData;
+      slot.original_binary = cloneArrayBuffer(bin.data);
+      if (wav) slot.sample_rate = wav.rate;
+    }
+    slot.sampleLength = slot.sampleData.length;
+  }
+}
+
 function droppedFileLoadedZip(event) {
   var droppedZip = new JSZip();
   droppedZip.loadAsync(event.target.result).then(function (zip) {
     var bank_path_prefix = "";
     var found_bank = false;
     for (const [key, value] of Object.entries(zip.files)) {
-      if (!value.dir && value.name[0] != ".") {
-        if (value.name.slice(-12).toUpperCase() === "BANKNAME.TXT") {
+      if (!value.dir && !zipEntryIsJunk(value.name)) {
+        if (value.name.split("/").pop().toUpperCase() === "BANKNAME.TXT") {
           found_bank = true;
           bank_path_prefix = value.name.slice(0, -12);
           break;
@@ -33,6 +85,7 @@ function droppedFileLoadedZip(event) {
 
     // Collect all file loading promises
     var filePromises = [];
+    var slotFiles = {}; // bankId -> {bin, wav}: a slot's .bin and .wav, chosen between below
 
     // Read bank name from BANKNAME.TXT
     var bankNamePromise = droppedZip.file(bank_path_prefix + "BANKNAME.TXT").async("string").then(function (content) {
@@ -45,6 +98,16 @@ function droppedFileLoadedZip(event) {
       }
     });
     filePromises.push(bankNamePromise);
+
+    // Pattern RAM next to BANKNAME.TXT (Luma-1 only)
+    if (current_mode === "luma1") {
+      const ramEntries = Object.values(zip.files).filter(f => !f.dir && !zipEntryIsJunk(f.name) &&
+        f.name.startsWith(bank_path_prefix) && !f.name.slice(bank_path_prefix.length).includes("/") &&
+        /\.(bin|syx)$/i.test(f.name));
+      if (ramEntries.length) {
+        filePromises.push(loadRamFromZip(ramEntries));
+      }
+    }
 
     for (const [key, value] of Object.entries(zip.files)) {
       if (!value.dir) {
@@ -104,9 +167,9 @@ function droppedFileLoadedZip(event) {
                     }
                   }
                   
-                  bank[bankId].sampleData = applyHardwarePadding(createBytesFromAudioBuffer(audioBuffer));
-                  bank[bankId].sampleLength = bank[bankId].sampleData.length;
-                  bank[bankId].sample_rate = sRate;
+                  // Which of a slot's .wav and .bin to use is decided once both are read
+                  slotFiles[bankId] = slotFiles[bankId] || {};
+                  slotFiles[bankId].wav = { name: filename, sampleData: fitToSlot(bankId, createBytesFromAudioBuffer(audioBuffer)), rate: sRate };
                   return Promise.resolve();
                 }
               }
@@ -121,7 +184,7 @@ function droppedFileLoadedZip(event) {
                     decodeCtx = actx;
                   }
                   decodeCtx.decodeAudioData(data, function (buf) {
-                    const sampleData = applyHardwarePadding(createBytesFromAudioBuffer(buf));
+                    const sampleData = fitToSlot(bankId, createBytesFromAudioBuffer(buf));
                     bank[bankId].sampleData = sampleData;
                     bank[bankId].sampleLength = sampleData.length;
                     bank[bankId].sample_rate = buf.sampleRate;
@@ -138,7 +201,7 @@ function droppedFileLoadedZip(event) {
                   const flacDecoder = new flac(data);
                   flacDecoder.decode(function(buf) {
                     if (buf) {
-                      const sampleData = applyHardwarePadding(createBytesFromAudioBuffer(buf));
+                      const sampleData = fitToSlot(bankId, createBytesFromAudioBuffer(buf));
                       bank[bankId].sampleData = sampleData;
                       bank[bankId].sampleLength = sampleData.length;
                       bank[bankId].sample_rate = buf.sampleRate;
@@ -147,10 +210,8 @@ function droppedFileLoadedZip(event) {
                   });
                 });
               } else if (fileext === ".bin") {
-                bank[bankId].original_binary = cloneArrayBuffer(data);
-                const sampleData = applyHardwarePadding(convert_8b_ulaw_to_bytes(data));
-                bank[bankId].sampleData = sampleData;
-                bank[bankId].sampleLength = sampleData.length;
+                slotFiles[bankId] = slotFiles[bankId] || {};
+                slotFiles[bankId].bin = { name: filename, data, sampleData: fitToSlot(bankId, convert_8b_ulaw_to_bytes(data)) };
                 return Promise.resolve();
               }
               return Promise.resolve();
@@ -164,6 +225,7 @@ function droppedFileLoadedZip(event) {
     // Wait for all files to load, then redraw waveforms once
     Promise.all(filePromises).then(function() {
       currentDropZone = null;
+      useSlotFiles(slotFiles);
 
       // Update sample rate picker if we found at least one audio file with a standard rate
       const firstAudioSlot = bank.find(s => s.sampleData && s.sample_rate);
@@ -189,10 +251,35 @@ function droppedFileLoadedZip(event) {
   });
 }
 
+// Load the first entry that is a valid pattern RAM image into the Pattern Editor
+async function loadRamFromZip(entries) {
+  for (const entry of entries) {
+    const bytes = await entry.async("uint8array");
+    const fname = entry.name.split("/").pop();
+    let ram;
+    try { ram = (typeof seqParseRamFile === "function") ? seqParseRamFile(bytes) : null; } catch (e) { ram = null; }
+    if (!ram || ram.length !== 8192 || ram[RAM_MAGIC_OFFSET] !== RAM_MAGIC) {
+      console.warn(`Bank ZIP: ${fname} is not a Luma-1 pattern RAM image, skipped`);
+      continue;
+    }
+    // the whole file: a patterns file's settings (BPM, voices) come with it
+    if (typeof seqLoadBinFile === "function") seqLoadBinFile(bytes, fname);
+    else ram_dump = ram;
+    ram_file_name = fname.replace(/\.syx$/i, ".bin");   // exported as the raw 8 KB image
+    if (entries.length > 1) console.warn(`Bank ZIP: several .bin files next to BANKNAME.TXT; loaded ${fname}`);
+    if (typeof seqShowStatus === "function") seqShowStatus(`Pattern RAM loaded from the bank ZIP: ${fname}`);
+    return;
+  }
+}
+
 function droppedFileLoadedBIN(event) {
   binaryFileOriginal = event.target.result;
+  binaryFileRaw = event.target.result;
   const bf = document.getElementById("binaryFormat");
   if (bf) bf.removeAttribute("disabled");
+  // Read it the way it was most likely written; the menu can still change it
+  binaryFormat = detectBinaryFormat(new Uint8Array(binaryFileRaw));
+  if (bf) bf.value = binaryFormat;
   interpretBinaryFile();
 }
 
@@ -235,6 +322,7 @@ function droppedFileLoadedRomMu(event) {
     sampleName = bank[0].name;
     const snMu = document.getElementById("sample_name_mu");
     if (snMu) snMu.value = sampleName;
+    binaryFileRaw = null;
     binaryFileOriginal = cloneArrayBuffer(bank[0].original_binary);
     if (typeof resetRange === 'function') resetRange();
   }
@@ -249,6 +337,7 @@ function droppedFileLoadedRomMu(event) {
 function droppedFileLoadedWav(event) {
   const bf = document.getElementById("binaryFormat");
   if (bf) bf.setAttribute("disabled", true);
+  binaryFileRaw = null;
 
   const wavFile = new wav(event.target.result);
   if (wavFile.readyState !== wavFile.DONE) {
@@ -329,42 +418,7 @@ function droppedFileLoadedWav(event) {
     sampleData[i] = ~ulaw;
   }
 
-  if (currentDropZone === "start") {
-    const newBuffer = new Uint8Array(editorSampleLength + processingFrames);
-    newBuffer.set(sampleData);
-    if (editorSampleData) {
-      newBuffer.set(editorSampleData, processingFrames);
-    }
-    editorSampleData = newBuffer;
-    editorSampleLength += processingFrames;
-  } else if (currentDropZone === "end") {
-    const newBuffer = new Uint8Array(editorSampleLength + processingFrames);
-    if (editorSampleData) {
-      newBuffer.set(editorSampleData);
-    }
-    newBuffer.set(sampleData, editorSampleLength);
-    editorSampleData = newBuffer;
-    editorSampleLength += processingFrames;
-  } else {
-    // Center or default (replace)
-    editorSampleData = sampleData;
-    editorSampleLength = processingFrames;
-  }
-
-  currentDropZone = null;
-  editor_in_point = 0;
-  editor_out_point = editorSampleLength - 1;
-  editorZoomLevel = 1.0;
-  editorViewStart = 0;
-
-  const picker = document.getElementById('sample_rate_picker');
-  if (picker) {
-    if ([12000, 24000, 44100, 48000].includes(sRate)) {
-      picker.value = sRate.toString();
-    } else {
-      picker.value = "24000";
-    }
-  }
+  placeLoadedSound(sampleData, sRate);
 
   trimBufferToFitLuma();
   updateBinaryFileOriginal();
@@ -376,6 +430,7 @@ function droppedFileLoadedWav(event) {
 function droppedFileLoadedFlac(event) {
   const bf = document.getElementById("binaryFormat");
   if (bf) bf.setAttribute("disabled", true);
+  binaryFileRaw = null;
 
   const data = event.target.result;
   const flacDecoder = new flac(data);
@@ -393,6 +448,7 @@ function droppedFileLoadedFlac(event) {
 function droppedFileLoadedMp3(event) {
   const bf = document.getElementById("binaryFormat");
   if (bf) bf.setAttribute("disabled", true);
+  binaryFileRaw = null;
 
   const data = event.target.result;
   actx.decodeAudioData(data, function(buffer) {
@@ -412,6 +468,7 @@ function droppedFileLoadedMp3(event) {
 function droppedFileLoadedAif(event) {
   const bf = document.getElementById("binaryFormat");
   if (bf) bf.setAttribute("disabled", true);
+  binaryFileRaw = null;
 
   const data = event.target.result;
   console.log("Attempting to decode audio, buffer size:", data.byteLength);
@@ -546,48 +603,89 @@ function processDecodedAudio(buffer) {
     sampleData[i] = ~ulaw;
   }
 
-  if (currentDropZone === "start") {
-    const newBuffer = new Uint8Array(editorSampleLength + processingFrames);
-    newBuffer.set(sampleData);
-    if (editorSampleData) {
-      newBuffer.set(editorSampleData, processingFrames);
-    }
-    editorSampleData = newBuffer;
-    editorSampleLength += processingFrames;
-  } else if (currentDropZone === "end") {
-    const newBuffer = new Uint8Array(editorSampleLength + processingFrames);
-    if (editorSampleData) {
-      newBuffer.set(editorSampleData);
-    }
-    newBuffer.set(sampleData, editorSampleLength);
-    editorSampleData = newBuffer;
-    editorSampleLength += processingFrames;
-  } else {
-    // Center or default (replace)
-    editorSampleData = sampleData;
-    editorSampleLength = processingFrames;
-  }
-
-  currentDropZone = null;
-  editor_in_point = 0;
-  editor_out_point = editorSampleLength - 1;
-  editorZoomLevel = 1.0;
-  editorViewStart = 0;
-
-  const picker = document.getElementById('sample_rate_picker');
-  if (picker) {
-    if ([12000, 24000, 44100, 48000].includes(sRate)) {
-      picker.value = sRate.toString();
-    } else {
-      picker.value = "24000"; 
-    }
-  }
+  placeLoadedSound(sampleData, sRate);
 
   trimBufferToFitLuma();
   updateBinaryFileOriginal();
   const snInput = document.getElementById("sample_name");
   if (snInput) snInput.value = sampleName;
   finishImporting();
+}
+
+// How a loaded sound goes in: by a drop's zone (Insert at Beginning, Append to End, Add as
+// Chop, else Replace), or as a chop when Load asked for one (importAsChop): true adds it
+// after what's there, "fresh" makes it the only chop (the first of several sounds loaded
+// in place of what's there). importQuiet: no "Added as chop" note (several are loading).
+let importAsChop = false;
+let importQuiet = false;
+
+// sampleData: the sound as u-law bytes; rate: its sample rate (null: a .bin, which has none)
+function placeLoadedSound(sampleData, rate) {
+  const chop = importAsChop || currentDropZone === "chop";
+  const fresh = importAsChop === "fresh";
+  const zone = currentDropZone;
+  importAsChop = false;
+  currentDropZone = null;
+  editorZoomLevel = 1.0;
+  editorViewStart = 0;
+  if (chop && typeof chopAddSound === "function") {
+    // After what's there, as a chop of its own, at the editor's rate; the name stays
+    const snInput = document.getElementById("sample_name");
+    if (fresh) {
+      editorSampleData = null;
+      editorSampleLength = 0;
+    }
+    const had = chopAddSound(sampleData, rate);
+    if (!importQuiet && typeof showDriveToast === "function") showDriveToast(`Added as chop ${chopRegions.length}`);
+    if (had && snInput && snInput.value) sampleName = snInput.value;
+    if (!had) setRatePicker(rate);
+    return;
+  }
+  if (zone === "start" || zone === "end") {
+    const combined = new Uint8Array(editorSampleLength + sampleData.length);
+    const old = editorSampleData ? editorSampleData.subarray(0, editorSampleLength) : new Uint8Array(0);
+    combined.set(zone === "start" ? sampleData : old);
+    combined.set(zone === "start" ? old : sampleData, zone === "start" ? sampleData.length : old.length);
+    editorSampleData = combined;
+    editorSampleLength = combined.length;
+  } else {
+    editorSampleData = sampleData;
+    editorSampleLength = sampleData.length;
+  }
+  editor_in_point = 0;
+  editor_out_point = editorSampleLength - 1;
+  setRatePicker(rate);
+}
+
+function setRatePicker(rate) {
+  const picker = document.getElementById('sample_rate_picker');
+  if (picker && rate) picker.value = [12000, 24000, 44100, 48000].includes(rate) ? rate.toString() : "24000";
+}
+
+// How many files are being dragged over the editor (set by dropZoneAt)
+let dropFileCount = 0;
+
+// Where a file dragged over the editor would go: the left quarter inserts it at the
+// beginning, the right quarter appends it; in between, the top half replaces what's
+// there and the bottom half adds it as a chop (when there's a sound to add it to).
+// Several files (Luma-1) load as chops: the top half in place of what's there, the
+// bottom half after it.
+function dropZoneAt(ev) {
+  const rect = ev.currentTarget.getBoundingClientRect();
+  const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+  const canvas = document.getElementById("editor_canvas");
+  const h = canvas ? canvas.getBoundingClientRect().height : rect.height;
+  const items = ev.dataTransfer ? Array.from(ev.dataTransfer.items || []) : [];
+  dropFileCount = items.filter(item => item.kind === "file").length;
+  if (dropFileCount > 1 && current_mode !== "lumamu") return canAddChop() && y > h / 2 ? "chop" : "center";
+  if (x < rect.width / 4) return "start";
+  if (x > (rect.width * 3) / 4) return "end";
+  return canAddChop() && y > h / 2 ? "chop" : "center";
+}
+
+// A sound can be added as a chop: Luma-1 editor with a sound in it
+function canAddChop() {
+  return current_mode !== "lumamu" && !!editorSampleData && editorSampleLength > 0;
 }
 
 function dropHandler(ev) {
@@ -605,16 +703,21 @@ function dropHandler(ev) {
 
   if (typeof audio_init === 'function') audio_init();
 
-  const rect = ev.currentTarget.getBoundingClientRect();
-  const x = ev.clientX - rect.left;
-  const width = rect.width;
+  currentDropZone = dropZoneAt(ev);
 
-  if (x < width / 4) {
-    currentDropZone = "start";
-  } else if (x > (width * 3) / 4) {
-    currentDropZone = "end";
-  } else {
-    currentDropZone = "center";
+  // Several sounds: each its own chop, loaded one after another
+  const files = [...ev.dataTransfer.items].filter(item => item.kind === "file").map(item => item.getAsFile());
+  const sounds = files.filter(f => !f.name.toLowerCase().endsWith(".zip"));
+  if (sounds.length > 1 && current_mode !== "lumamu") {
+    const choice = currentDropZone === "chop" ? "chop" : "replace";
+    isImporting = true;
+    if (typeof drawEditorCanvas === "function") drawEditorCanvas();
+    openSoundsInSampleEditor(sounds.map(f => ({ name: f.name, read: () => f.arrayBuffer() })), choice)
+      .catch(error => {
+        console.error("Drop failed:", error);
+        finishImporting();
+      });
+    return;
   }
 
   [...ev.dataTransfer.items].forEach((item, i) => {
@@ -674,18 +777,7 @@ function dragOverHandler(ev) {
     return;
   }
 
-  const rect = ev.currentTarget.getBoundingClientRect();
-  const x = ev.clientX - rect.left;
-  const width = rect.width;
-
-  let newDropZone;
-  if (x < width / 4) {
-    newDropZone = "start";
-  } else if (x > (width * 3) / 4) {
-    newDropZone = "end";
-  } else {
-    newDropZone = "center";
-  }
+  const newDropZone = dropZoneAt(ev);
 
   if (newDropZone !== currentDropZone) {
     currentDropZone = newDropZone;
@@ -700,36 +792,21 @@ function dragLeaveHandler(ev) {
 
 function interpretBinaryFile() {
   let newSampleData;
+  // binaryFileOriginal is replaced by the converted sample below; read the file as loaded
+  const raw = binaryFileRaw || binaryFileOriginal;
   if (binaryFormat === "ulaw_u8") {
-    newSampleData = convert_8b_ulaw_to_bytes(binaryFileOriginal);
+    newSampleData = convert_8b_ulaw_to_bytes(raw);
   } else if (binaryFormat === "pcm_u8") {
-    newSampleData = loadBIN_u8b_pcm_data(binaryFileOriginal);
+    newSampleData = loadBIN_8b_pcm_data(raw, false);
+  } else if (binaryFormat === "pcm_s8") {
+    newSampleData = loadBIN_8b_pcm_data(raw, true);
   }
 
-  if (newSampleData) {
-    if (currentDropZone === "start") {
-      const combined = new Uint8Array(editorSampleLength + newSampleData.length);
-      combined.set(newSampleData);
-      if (editorSampleData) combined.set(editorSampleData, newSampleData.length);
-      editorSampleData = combined;
-      editorSampleLength = combined.length;
-    } else if (currentDropZone === "end") {
-      const combined = new Uint8Array(editorSampleLength + newSampleData.length);
-      if (editorSampleData) combined.set(editorSampleData);
-      combined.set(newSampleData, editorSampleLength);
-      editorSampleData = combined;
-      editorSampleLength = combined.length;
-    } else {
-      editorSampleData = newSampleData;
-      editorSampleLength = newSampleData.length;
-    }
+  if (newSampleData) placeLoadedSound(newSampleData, null);
+  else {
+    currentDropZone = null;
+    importAsChop = false;
   }
-
-  currentDropZone = null;
-  editor_in_point = 0;
-  editor_out_point = editorSampleLength - 1;
-  editorZoomLevel = 1.0;
-  editorViewStart = 0;
 
   trimBufferToFitLuma();
   updateBinaryFileOriginal();
@@ -747,11 +824,12 @@ function convert_8b_ulaw_to_bytes(arraybuf) {
   return sampleData;
 }
 
-function loadBIN_u8b_pcm_data(arraybuf) {
+// Raw 8-bit PCM: unsigned (128 is silence) or signed (0 is silence)
+function loadBIN_8b_pcm_data(arraybuf, signed) {
   let dv = new DataView(arraybuf);
   let data = new Uint8Array(dv.byteLength);
   for (let i = 0; i < dv.byteLength; i++) {
-    var sample = (dv.getUint8(i) - 128) / 128.0;
+    var sample = (signed ? dv.getInt8(i) : dv.getUint8(i) - 128) / 128.0;
     const linear = Math.round(sample * 32767);
     const ulaw = linear_to_ulaw(linear);
     data[i] = ~ulaw;
@@ -760,7 +838,7 @@ function loadBIN_u8b_pcm_data(arraybuf) {
 }
 
 function loadBIN_u8b_pcm(arraybuf) {
-  editorSampleData = loadBIN_u8b_pcm_data(arraybuf);
+  editorSampleData = loadBIN_8b_pcm_data(arraybuf, false);
   editorSampleLength = editorSampleData.length;
 }
 
@@ -773,13 +851,21 @@ function trimBufferToFitLuma() {
   if (typeof updateStatusBar === 'function') updateStatusBar();
 }
 
+// Resolved when the load under way finishes (see openInSampleEditor)
+let importWaiters = [];
+
 function finishImporting() {
   isImporting = false;
+  const waiters = importWaiters;
+  importWaiters = [];
+  waiters.forEach(resolve => resolve());
+  importAsChop = false; // a load that failed doesn't make the next one a chop
+  currentDropZone = null;
 
   const loopBtn = document.getElementById('loop_playback_button');
   if (loopBtn && loopBtn.classList.contains('loop_active')) {
     loopBtn.classList.remove('loop_active');
-    loopBtn.value = "Loop: Off";
+    loopBtn.value = "Loop Off";
   }
 
   if (typeof redrawAllWaveforms === "function") redrawAllWaveforms();
@@ -874,30 +960,39 @@ function exportBankAsRomMu() {
   saveLocalByteAray(`${bankName}.bin`, romBuffer.buffer);
 }
 
-function exportBankAsZip() {
-  const bankNameField = (current_mode === "luma1") ? "bank_name" : "bank_name_mu";
-  const bnInput = document.getElementById(bankNameField);
-  bank_name = (bnInput ? bnInput.value : "Untitled") || "Untitled";
-
+// One bank zip for every way of saving a bank (Save Bank, Export): BANKNAME.TXT, each slot's
+// sound as its own .bin (slotBinBytes) and .wav, and, on the Luma-1 with patterns on, the
+// Pattern Editor's patterns next to BANKNAME.TXT as a patterns file (the 8 KB, then BPM and the
+// voices' settings: seqPatternsFile), under the name it came with or "<bank name>_ram.bin".
+// Edits on the grid go into their pattern first, so what's saved is what's on screen.
+function luma1BankZip(name, { patterns = true } = {}) {
+  const lumamu = current_mode === "lumamu";
   var zip = new JSZip();
-  zip.file("BANKNAME.TXT", bank_name);
+  zip.file("BANKNAME.TXT", name);
 
-  let exportSlotNames = (current_mode === "lumamu") ? lumamu_slot_names : slot_names;
-  const numSlotsToExport = (current_mode === "lumamu") ? 8 : 10;
+  if (!lumamu && patterns && ram_dump) {
+    if (typeof seqCommitEdits !== "function" || seqCommitEdits()) {
+      const safe = name.replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "bank";
+      const file = typeof seqPatternsFile === "function" ? seqPatternsFile(ram_dump) : ram_dump;
+      zip.file(ram_file_name || `${safe}_ram.bin`, file);
+    }
+  }
+
+  const exportSlotNames = lumamu ? lumamu_slot_names : slot_names;
+  const numSlotsToExport = lumamu ? 8 : 10;
   for (let i = 0; i < numSlotsToExport; i++) {
     const slot_name = exportSlotNames[i];
     let sample_name_base = trim_filename_ext(bank[i].name);
     if (!sample_name_base || sample_name_base === "") {
-      if (current_mode === "lumamu") {
+      if (lumamu) {
         const match = slot_name.match(/SLOT (\d+)/);
         sample_name_base = match ? `sample_${match[1]}` : `sample_${i}`;
       } else {
         sample_name_base = `sample_${i + 1}`;
       }
     }
-    if (bank[i].original_binary != null && bank[i].original_binary.byteLength > 0) {
-      zip.folder(slot_name).file(sample_name_base + ".bin", bank[i].original_binary);
-    }
+    const bin = slotBinBytes(bank[i]);
+    if (bin) zip.folder(slot_name).file(sample_name_base + ".bin", bin);
 
     const exportSampleRate = getSelectedSampleRate();
     const audioBuffer = createAudioBufferFromBytes(bank[i].sampleData, exportSampleRate);
@@ -905,12 +1000,17 @@ function exportBankAsZip() {
       var channelData = audioBuffer.getChannelData(0);
       var encoder = new WavAudioEncoder(exportSampleRate, 1);
       encoder.encode([channelData]);
-      var blob = encoder.finish();
-      zip.folder(slot_name).file(sample_name_base + ".wav", blob);
+      zip.folder(slot_name).file(sample_name_base + ".wav", encoder.finish());
     }
   }
+  return zip;
+}
 
-  zip.generateAsync({ type: "blob" }).then(function (blob_) {
+function exportBankAsZip({ patterns = true } = {}) {
+  const bankNameField = (current_mode === "luma1") ? "bank_name" : "bank_name_mu";
+  const bnInput = document.getElementById(bankNameField);
+  bank_name = (bnInput ? bnInput.value : "Untitled") || "Untitled";
+  luma1BankZip(bank_name, { patterns }).generateAsync({ type: "blob" }).then(function (blob_) {
     var link = document.createElement("a");
     link.href = window.URL.createObjectURL(blob_);
     link.download = bank_name + ".zip";
@@ -923,8 +1023,8 @@ function copyWaveFormBetweenSlots(srcId, dstId) {
 
   if (srcId == 255) {
     // Copying from editor to a slot. 
-    // Slots have a hard limit based on the current mode.
-    const max = getMaxSampleSize();
+    // Slots have a hard limit based on the mode and the slot (TOM/CONGA hold 16 KB on the Luma-1).
+    const max = getSlotMaxSize(dstId);
     let numSamples = editor_out_point - editor_in_point + 1;
     if (numSamples > max) numSamples = max;
 
@@ -933,7 +1033,13 @@ function copyWaveFormBetweenSlots(srcId, dstId) {
     
     const snInput = (current_mode === "luma1") ? document.getElementById("sample_name") : document.getElementById("sample_name_mu");
     bank[dstId].name = snInput ? snInput.value : "untitled";
-    bank[dstId].original_binary = cloneArrayBuffer(binaryFileOriginal);
+    // An Auto Chop sound is named for its number: "Kit 3"
+    if (typeof chopSlotName === "function") bank[dstId].name = chopSlotName(bank[dstId].name);
+    // A Drum Synth hi-hat loop brings its envelope to the HIHAT slot, so it sounds the same there
+    const hat = dstId == DRUM_HIHAT && typeof dsHatSettingsFor === "function" && dsHatSettingsFor(editorSampleData);
+    if (hat) hhTakeSettings(hat);
+    // Just the part that went in (before padding), not the whole file in the editor
+    bank[dstId].original_binary = cloneSampleData(editorSampleData, editorSampleLength, editor_in_point, editor_in_point + numSamples).slice().buffer;
     bank[dstId].sample_rate = getSelectedSampleRate();
   } else if (dstId == 255) {
     editorSampleData = cloneSampleData(bank[srcId].sampleData, bank[srcId].sampleLength);
@@ -941,6 +1047,7 @@ function copyWaveFormBetweenSlots(srcId, dstId) {
     sampleName = bank[srcId].name;
     const snInput = document.getElementById("sample_name");
     if (snInput) snInput.value = sampleName;
+    binaryFileRaw = null;
     binaryFileOriginal = cloneArrayBuffer(bank[srcId].original_binary);
     
     // Update sample rate picker from slot
@@ -953,13 +1060,13 @@ function copyWaveFormBetweenSlots(srcId, dstId) {
     const loopBtn = document.getElementById('loop_playback_button');
     if (loopBtn && loopBtn.classList.contains('loop_active')) {
       loopBtn.classList.remove('loop_active');
-      loopBtn.value = "Loop: Off";
+      loopBtn.value = "Loop Off";
     }
 
     if (typeof resetRange === 'function') resetRange();
   } else {
-    bank[dstId].sampleData = cloneSampleData(bank[srcId].sampleData, bank[srcId].sampleLength);
-    bank[dstId].sampleLength = bank[srcId].sampleLength;
+    bank[dstId].sampleData = fitToSlot(dstId, cloneSampleData(bank[srcId].sampleData, bank[srcId].sampleLength));
+    bank[dstId].sampleLength = bank[dstId].sampleData ? bank[dstId].sampleData.length : 0;
     bank[dstId].name = bank[srcId].name;
     bank[dstId].original_binary = cloneArrayBuffer(bank[srcId].original_binary);
     bank[dstId].sample_rate = bank[srcId].sample_rate;
@@ -988,6 +1095,7 @@ function stretchTo16kClicked() {
 
 function downloadRAMBuffer() {
   if (!ram_dump) return;
+  if (typeof seqCommitEdits === 'function' && !seqCommitEdits()) return;
   var ram_blob = new Blob([ram_dump]);
   var link = document.createElement("a");
   link.href = window.URL.createObjectURL(ram_blob);

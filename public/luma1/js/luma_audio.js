@@ -20,6 +20,24 @@ function getMaxSampleSize() {
   return (current_mode === "lumamu") ? 16384 : 32768;
 }
 
+// Largest sample a slot can hold. On the Luma-1, TOM and CONGA share one 32 KB voice RAM
+// (16 KB each); every other voice has 32 KB (Luma-1 User Guide, "Voice Bank Concepts").
+function getSlotMaxSize(slotId) {
+  if (current_mode === "luma1" && (slotId === DRUM_TOM || slotId === DRUM_CONGA)) return 16384;
+  return getMaxSampleSize();
+}
+
+// Trim a sample to what its slot can hold, then pad it like the hardware expects.
+// Every path that puts a sample into a slot uses this, so the slot shows what the Luma-1 plays.
+function fitToSlot(slotId, sampleData) {
+  const max = getSlotMaxSize(slotId);
+  if (sampleData && sampleData.length > max) {
+    console.warn(`Slot ${slotId}: sample is ${sampleData.length} bytes, trimmed to the slot's ${max}`);
+    sampleData = sampleData.slice(0, max);
+  }
+  return applyHardwarePadding(sampleData);
+}
+
 // Get padded sample size for Luma-1 hardware
 function getPaddedSampleSize(numSamples) {
   if (current_mode !== "luma1") return numSamples;
@@ -47,7 +65,11 @@ function createAudioBufferFromBytes(sampleData, sampleRate = 24000) {
 
   // Convert uLaw bytes to linear PCM float32
   const numSamples = sampleData.length;
-  const audioBuffer = actx.createBuffer(1, numSamples, sampleRate);
+  // Saving makes WAVs from these too, maybe before anything has played (and started actx):
+  // an AudioBuffer needs no context
+  const audioBuffer = (typeof actx !== "undefined" && actx)
+    ? actx.createBuffer(1, numSamples, sampleRate)
+    : new AudioBuffer({ numberOfChannels: 1, length: numSamples, sampleRate });
   const channelData = audioBuffer.getChannelData(0);
 
   for (let i = 0; i < numSamples; i++) {
@@ -200,11 +222,23 @@ function createEmulatedAudioBufferFromBytes(sampleData, playbackSampleRate, knob
   return audioBuffer;
 }
 
-function createPlaybackAudioBuffer(sampleData, playbackSampleRate) {
-  const emuCheckbox = document.getElementById('emu_enable');
-  const isEmuEnabled = emuCheckbox && emuCheckbox.checked;
+// Luma-Sim: a toggle button, "Luma-Sim Off" / "Luma-Sim On", like Loop
+function lumaSimOn() {
+  const btn = document.getElementById("emu_enable");
+  return !!btn && btn.classList.contains("loop_active");
+}
 
-  if (isEmuEnabled) {
+function setLumaSim(on) {
+  const btn = document.getElementById("emu_enable");
+  if (!btn || on === lumaSimOn()) return;
+  btn.classList.toggle("loop_active", on);
+  btn.value = on ? "Luma-Sim On" : "Luma-Sim Off";
+  toggleEmuControls();
+  if (playingSound && playingSound.isEditorSound) playAudio();
+}
+
+function createPlaybackAudioBuffer(sampleData, playbackSampleRate) {
+  if (lumaSimOn()) {
     return createEmulatedAudioBufferFromBytes(sampleData, playbackSampleRate);
   } else {
     return createAudioBufferFromBytes(sampleData, playbackSampleRate);
@@ -212,10 +246,9 @@ function createPlaybackAudioBuffer(sampleData, playbackSampleRate) {
 }
 
 function toggleEmuControls() {
-  const emuCheckbox = document.getElementById("emu_enable");
   const emuControls = document.getElementById("emu_controls");
-  if (emuCheckbox && emuControls) {
-    if (emuCheckbox.checked) {
+  if (emuControls) {
+    if (lumaSimOn()) {
       emuControls.style.display = "inline-flex";
       updateEmuPitchLabel();
     } else {
@@ -243,18 +276,6 @@ function initEmuControls() {
       updateEmuPitchLabel();
     });
     emuPitch.addEventListener("change", () => {
-      if (playingSound) {
-        if (playingSound.isEditorSound) {
-          playAudio();
-        }
-      }
-    });
-  }
-
-  const emuEnable = document.getElementById("emu_enable");
-  if (emuEnable) {
-    emuEnable.addEventListener("change", () => {
-      toggleEmuControls();
       if (playingSound) {
         if (playingSound.isEditorSound) {
           playAudio();
@@ -402,6 +423,18 @@ function playSlotAudio(id) {
   // Get the selected sample rate for playback
   const playbackSampleRate = getSelectedSampleRate();
 
+  // The hi-hat plays as a trigger would: a decaying envelope over the loop
+  if (current_mode === "luma1" && id == DRUM_HIHAT && typeof playHihatHit === "function") {
+    const hit = playHihatHit(playbackSampleRate);
+    if (!hit) return;
+    playingSound = hit;
+    playingSound.isEditorSound = false;
+    hit.onended = () => {
+      if (playingSound === hit) playingSound = null;
+    };
+    return;
+  }
+
   // Create AudioBuffer on-demand for playback
   const audioBuffer = createPlaybackAudioBuffer(bank[id].sampleData, playbackSampleRate);
   if (!audioBuffer) return;
@@ -410,10 +443,7 @@ function playSlotAudio(id) {
   theSound.buffer = audioBuffer;
   theSound.connect(actx.destination); // connect to the output
 
-  const emuCheckbox = document.getElementById('emu_enable');
-  const isEmuEnabled = emuCheckbox && emuCheckbox.checked;
-
-  if (isEmuEnabled) {
+  if (lumaSimOn()) {
     const pitchInput = document.getElementById("emu_pitch");
     const pos = pitchInput ? parseFloat(pitchInput.value) : 49.0;
     const st = knobToNoonSemitones(pos / 100);
@@ -443,10 +473,10 @@ function toggleLoopPlayback() {
   
   if (btn.classList.contains('loop_active')) {
     btn.classList.remove('loop_active');
-    btn.value = "Loop: Off";
+    btn.value = "Loop Off";
   } else {
     btn.classList.add('loop_active');
-    btn.value = "Loop: On";
+    btn.value = "Loop On";
   }
 }
 
@@ -485,8 +515,7 @@ function playAudio() {
   const duration = (editor_out_point - editor_in_point + 1) / playbackSampleRate;
   const offset = editor_in_point / playbackSampleRate;
 
-  const emuCheckbox = document.getElementById('emu_enable');
-  const isEmuEnabled = emuCheckbox && emuCheckbox.checked;
+  const isEmuEnabled = lumaSimOn();
   let scale = 1.0;
 
   if (isEmuEnabled) {
@@ -688,10 +717,10 @@ function updateZeroCrossingSnapButton() {
   if (!btn) return;
   if (typeof snapToZeroCrossing !== "undefined" && snapToZeroCrossing) {
     btn.classList.add("loop_active");
-    btn.value = "Snap Zero: On";
+    btn.value = "Snap Zero On";
   } else {
     btn.classList.remove("loop_active");
-    btn.value = "Snap Zero: Off";
+    btn.value = "Snap Zero Off";
   }
 }
 

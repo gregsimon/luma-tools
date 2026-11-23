@@ -1,6 +1,14 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, Page } from '@playwright/test';
 import JSZip from 'jszip';
 import * as fs from 'fs';
+
+// Save Bank on This Computer, in a browser without a save dialog, downloads the zip
+async function saveBankZipAsDownload(page: Page) {
+  await page.evaluate('delete window.showSaveFilePicker');
+  await page.click('#luma1_controls input[value="Save Bank"]');
+  await page.click('.drive-dialog .drive-sidebar-item:has-text("This Computer")');
+  await page.click('.drive-dialog .drive-primary:has-text("Save")');
+}
 
 test('binaryFileOriginal synchronizes with editor modifications and merges', async ({ page }) => {
   await page.goto('/luma1/');
@@ -101,7 +109,7 @@ test('binaryFileOriginal synchronizes with editor modifications and merges', asy
 
   const [ download ] = await Promise.all([
     page.waitForEvent('download'),
-    page.click('input[value="Export Bank as Zip..."]')
+    saveBankZipAsDownload(page)
   ]);
 
   const path = await download.path();

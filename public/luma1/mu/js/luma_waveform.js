@@ -71,13 +71,15 @@ function drawEditorCanvas() {
     const outX = sampleToX(editor_out_point + 1);
     const selectedLeft = Math.max(0, Math.min(w, inX));
     const selectedRight = Math.max(0, Math.min(w, outX));
-    ctx.fillStyle = '#242329';
+    ctx.fillStyle = 'rgb(33,33,33)';
     ctx.fillRect(0, 0, w, h);
     if (selectedRight > selectedLeft) {
-      ctx.fillStyle = '#343239';
+      ctx.fillStyle = 'rgb(52,52,52)';
       ctx.fillRect(selectedLeft, 0, selectedRight - selectedLeft, h);
     }
-    ctx.strokeStyle = '#675f7a';
+    // Auto Chop's sounds (../js/luma_chop.js), under the waveform and the handles
+    if (typeof drawChopRegions === "function") drawChopRegions(ctx, w, h, sampleToX);
+    ctx.strokeStyle = 'rgb(110,110,110)';
     drawWaveform(w, h, ctx, editorSampleData, editorSampleLength, editorViewStart, visibleSamples);
     if (selectedRight > selectedLeft) {
       ctx.save();
