@@ -663,6 +663,9 @@ select {
 /* Play's column is as wide as the voice controls, so BPM starts on the event grid's left edge */
 .seq-ctrl-lead { width: calc(var(--seq-label-col) + var(--seq-cell-gap) - var(--space-m)); }
 .seq-bpm-lbl { font-size: var(--text-small); color: rgb(214,144,30); min-width: 28px; }
+.seq-bpm-lbl.seq-bpm-ext { color: rgb(100,200,230); min-width: 38px; }   /* the tempo of the MIDI clock followed */
+.seq-sync-sel { max-width: 170px; }
+#seqBpmIn:disabled { opacity: 0.4; }
 /* Autopilot: its name and Generate share Play's column, Generate ending on Play's right edge */
 .seq-ap-lead { width: var(--control-w2); display: flex; align-items: center; justify-content: space-between; }
 .seq-ap-lbl { min-width: 52px; }
@@ -1119,3 +1122,28 @@ select {
 .autosave-title { color: #eee; margin-bottom: var(--space-s); }
 .autosave-text { color: #ccc; line-height: 1.4; margin: 0 0 var(--space-l); }
 .autosave-buttons { display: flex; justify-content: flex-end; gap: var(--space-s); }
+
+/* The MCP link (luma_claude.js): on and waiting is the usual "on" look; connected is green */
+#claude_link.claude-connected { background-color: rgb(60, 140, 80); color: white; }
+
+/* Its hover card (luma_claude.js claudeTipInit): what the link is, its state, how to set it up.
+   The same type as the other tooltips (#global-tooltip): one font, size and spacing throughout. */
+#mcp_tip {
+  position: absolute; z-index: 10001; pointer-events: none;
+  width: 400px; max-width: calc(100vw - 16px); box-sizing: border-box;
+  background-color: rgba(20, 20, 20, 0.95); color: #fff;
+  border: 1px solid #444; border-radius: 4px; padding: 8px 12px;
+  font-family: 'condensed', sans-serif; font-size: 14px; letter-spacing: 0.5px; line-height: 1.35;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+}
+#mcp_tip[hidden] { display: none; }
+#mcp_tip * { font-family: inherit; font-size: inherit; letter-spacing: inherit; font-style: normal; font-weight: inherit; }
+#mcp_tip p { margin: 6px 0; }
+#mcp_tip ol, #mcp_tip ul { margin: 4px 0 6px; padding-left: 20px; }
+#mcp_tip li { margin: 2px 0; }
+#mcp_tip code { color: #cfe; }
+.mcp-tip-title { margin-bottom: 6px; }
+.mcp-tip-head { margin-top: 8px; color: #aaa; }
+.mcp-tip-status { padding: 4px 8px; border-radius: 4px; background: #333; }
+.mcp-tip-status.mcp-tip-on { background: rgb(40, 100, 55); }
+.mcp-tip-status.mcp-tip-wait { background: #4a4330; }

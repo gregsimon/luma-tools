@@ -969,6 +969,9 @@ function luma1BankZip(name, { patterns = true } = {}) {
   const lumamu = current_mode === "lumamu";
   var zip = new JSZip();
   zip.file("BANKNAME.TXT", name);
+  // Credits for downloaded samples (title, author, license), when there are any
+  const credits = typeof claudeCreditsText === "function" ? claudeCreditsText() : "";
+  if (!lumamu && credits) zip.file("CREDITS.txt", credits);
 
   if (!lumamu && patterns && ram_dump) {
     if (typeof seqCommitEdits !== "function" || seqCommitEdits()) {
@@ -1041,6 +1044,8 @@ function copyWaveFormBetweenSlots(srcId, dstId) {
     // Just the part that went in (before padding), not the whole file in the editor
     bank[dstId].original_binary = cloneSampleData(editorSampleData, editorSampleLength, editor_in_point, editor_in_point + numSamples).slice().buffer;
     bank[dstId].sample_rate = getSelectedSampleRate();
+    // A downloaded sample's credit goes with it (luma_claude.js)
+    if (typeof claudeKeepSource === "function") claudeKeepSource(editorSampleData, bank[dstId].sampleData);
   } else if (dstId == 255) {
     editorSampleData = cloneSampleData(bank[srcId].sampleData, bank[srcId].sampleLength);
     editorSampleLength = bank[srcId].sampleLength;

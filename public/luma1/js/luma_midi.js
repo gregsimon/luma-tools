@@ -30,6 +30,9 @@ function sendSysexToLuma(header) {
 }
 
 function onMIDIMessageReceived(event) {
+  // MIDI clock (F8) and Active Sensing (FE) come many times a second: not logged (the Pattern Editor's
+  // Sync follows the clock itself, luma_midisync.js). Start, Continue and Stop are.
+  if (event.data.length === 1 && (event.data[0] === 0xf8 || event.data[0] === 0xfe)) return;
   let str = formatMidiLogString(event);
   if (str != "") {
     const midi_log = de("midi_log");
@@ -175,6 +178,8 @@ function refreshMidiDeviceList(event) {
       }
     });
   }
+  // The Pattern Editor's Sync menu lists the MIDI inputs too
+  if (typeof syncRefreshInputs === 'function') syncRefreshInputs();
 }
 
 function userChangedMIDIOutDevice(event) {
@@ -519,6 +524,10 @@ function formatMidiLogString(event) {
   else if (midi_cmd == 0xb0)
     str += "CC controller=" + CCtoName(d[1]) + " value=" + d[2];
   else if (midi_cmd == 0xe0) str += "Pitch bend ";
+  else if (d[0] == 0xfa) str += "Start";
+  else if (d[0] == 0xfb) str += "Continue";
+  else if (d[0] == 0xfc) str += "Stop";
+  else if (d[0] == 0xf2) str += "Song Position " + ((d[2] << 7) | d[1]);
 
   return str;
 }

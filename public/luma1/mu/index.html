@@ -168,6 +168,15 @@
   </div>
 </div>
 
+<details id="advanced_panel" class="processor"><summary class="section-heading">Advanced <span class="note">PicoROM firmware</span></summary>
+  <div class="toolbar">
+    <div class="toolbar-group">
+      <button class="ctl-2" id="usb_boot_picorom" onclick="usbBootPicoROMClicked()">PicoROM FW Update Mode</button>
+      <span class="note">Restarts the PicoROM as the RPI-RP2 drive, to copy a different firmware (.uf2) onto it: the DAC firmware or the PicoROM ROM firmware.</span>
+    </div>
+  </div>
+</details>
+
 <p id="app_status" class="note" role="status" aria-live="polite">Ready.</p>
 
 <hr class="section-rule">
@@ -184,5 +193,13 @@
 <div class="note footer mu_footer"><span>Luma-Mu Tools <span id="deployed_date">2.0.2</span></span><span>16 KB per slot</span></div>
 <input type="file" id="open_file" hidden accept=".wav,.aif,.aiff,.aifc,.mp3,.flac,.bin,.rom,.zip">
 </main>
+<dialog id="usb_boot_dialog" class="warning-dialog"><div class="section-heading">Put the PicoROM in Firmware Update Mode?</div>
+<p>The PicoROM stops working as a ROM right away: the Luma-Mu has no sounds until new firmware is on it.</p>
+<p>It then shows up on this computer as a drive named <b>RPI-RP2</b>. Copy the firmware file (<b>.uf2</b>) for the mode you want onto it:
+the DAC firmware, or the PicoROM ROM firmware. It restarts by itself when the copy is done.</p>
+<p><b>The bank stored on the PicoROM may be lost</b> when you change its firmware. Save your bank first (Save Bank or Save ROM),
+and write it to the PicoROM again after going back to the PicoROM ROM firmware.</p>
+<p>Unplugging it before copying anything restarts it as it was.</p>
+<form method="dialog" class="toolbar-group"><button class="ctl-1" value="cancel" autofocus>Cancel</button><button class="red_button" value="boot">Enter FW Update Mode</button></form></dialog>
 <dialog id="rom_half_dialog"><div class="section-heading">Choose Eight Slots</div><p>This image holds two banks.</p><form method="dialog" class="toolbar-group"><button class="ctl-1" value="0">First Bank</button><button class="ctl-1" value="1">Second Bank</button><button class="ctl-1" value="cancel">Cancel</button></form></dialog>
 </body></html>

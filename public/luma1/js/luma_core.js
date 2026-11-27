@@ -684,8 +684,12 @@ function luma1_init() {
 
   // Initialize the step sequencer
   if(typeof seqInit==='function') seqInit();
+  // The Pattern Editor's Sync menu (MIDI clock, Start and Stop)
+  if (typeof syncInit === 'function') syncInit();
   // Keep the work, and offer back unsaved work from an earlier visit
   if (typeof autosaveInit === 'function') autosaveInit();
+  // The Claude link (off until turned on)
+  if (typeof claudeInit === 'function') claudeInit();
 }
 
 function switchTab(newTab) {

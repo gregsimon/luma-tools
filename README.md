@@ -121,6 +121,21 @@ npx http-server public -p 8080
 ```
 The footer's deploy date comes from `deploy_date.txt`, which `scripts/pre_deploy.py` writes on Firebase deploy; locally it reads "local build (not deployed)".
 
+## Making beats with an AI assistant (MCP)
+LumaTools can be driven by an AI assistant through the **luma-beats** MCP server in
+[mcp/luma-beats](mcp/luma-beats/README.md): ask for a beat in any style and it writes the patterns and chains,
+makes drum sounds with the Drum Synth and plays them. Turn on the **MCP** button in the top bar to link the page.
+
+Users install the server once, in one of two ways (the setup page is `public/luma1/mcp/`, **Make beats with AI** in
+the footer):
+- **Claude desktop app:** the extension `public/luma1/mcp/luma-beats.mcpb` (built by `mcp/luma-beats/build_mcpb.sh`;
+  no Node.js needed).
+- **Claude Code and other AI apps:** the npm package [`luma-beats-mcp`](https://www.npmjs.com/package/luma-beats-mcp)
+  (Node.js 18+), e.g. `claude mcp add --scope user luma-beats -- npx -y luma-beats-mcp@latest`, or
+  `npm install -g luma-beats-mcp`.
+
+Releasing a new version (npm and the extension): see [mcp/luma-beats/README.md](mcp/luma-beats/README.md#releasing).
+
 ## Testing
 This project has an automated End-to-End test suite using Playwright. See [testing.md](testing.md) for details on how to install and run the tests.
 

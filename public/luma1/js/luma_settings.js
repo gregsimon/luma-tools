@@ -7,7 +7,7 @@
 // are kept without being listed; SETTINGS_SKIP lists the ones that aren't.
 
 // Not settings, or kept elsewhere:
-// - the mode and the MIDI device; menus that act (Tools) or apply to a file (Raw Sample Format)
+// - the mode, the MIDI device and the Pattern Editor's Sync input (kept by luma_midisync.js); menus that act (Tools) or apply to a file (Raw Sample Format)
 // - the pattern's own (BPM, length, Autopilot's Shuffle, Ratchet, Nudge and Grooviness,
 //   each voice's shuffle): kept with the pattern
 // - Flatten and Auto Chop: kept with each Undo step
@@ -15,7 +15,7 @@
 // - the Luma-Mu editor's Pitch, fade and slot pitch: kept in its project
 // - anything in a dialog
 const SETTINGS_SKIP = [
-  "#device_mode", "#midi_out_device", "#function_picker", "#binaryFormat", "#firmware_version_select",
+  "#device_mode", "#midi_out_device", "#seqSyncSel", "#function_picker", "#binaryFormat", "#firmware_version_select",
   "#seqBpmIn", "#seqLenSel", "#seqApShuffle", "#seqApRatchet", "#seqApNudge", "#seqApGroove", ".seq-shuf-sel",
   "#hh_flatten", "#hh_level", "#hh_amount", "#hh_smooth", "#hh_loopfade", "#auto_chop_button",
   "#drum_synth_controls *", "#ds_preset", "#ds_type", "#ds_repeat",

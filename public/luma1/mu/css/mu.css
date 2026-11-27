@@ -81,3 +81,7 @@ output { font-variant-numeric: tabular-nums; min-width: 36px; }
 dialog { border: 1px solid rgb(138, 138, 138); background: rgb(24, 24, 24); color: rgb(190, 190, 190); padding: var(--space-m); }
 dialog::backdrop { background: #0008; }
 dialog form { justify-content: flex-end; }
+.warning-dialog { max-width: 560px; line-height: 1.45; }
+.warning-dialog .section-heading { color: rgb(236, 170, 90); }
+/* A line of space above and below the Advanced section */
+#advanced_panel { margin-top: 1.6em; margin-bottom: 1.6em; }

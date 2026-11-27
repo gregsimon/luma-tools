@@ -286,21 +286,27 @@ function seqSynthVoice(v, val, when) {
 // Look-ahead scheduler: a short timer schedules every step that starts within SEQ_LOOKAHEAD of the
 // audio clock, at its exact audio time. Each step's length is read from seqBpm when it is scheduled,
 // so moving the BPM slider while playing changes the speed from the next step on.
+// With MIDI sync (luma_midisync.js) there's no timer: each incoming step's worth of clocks calls seqSched,
+// and the step length comes from the clock's tempo.
 const SEQ_TIMER_MS = 25, SEQ_LOOKAHEAD = 0.1;
+function seqStepSec(){
+  const ext = typeof syncStepSec === 'function' ? syncStepSec() : null;
+  return ext || 60/seqBpm/4;
+}
 function seqTick(){
   if(!seqPlaying || typeof actx==='undefined' || !actx) return;
   if(seqNextT < actx.currentTime) seqNextT = actx.currentTime + 0.01;   // fell behind (tab in background): resync
   while(seqPlaying && seqNextT < actx.currentTime + SEQ_LOOKAHEAD){
     const when = seqNextT;
     seqSched(when);
-    seqNextT = when + 60/seqBpm/4;
+    seqNextT = when + seqStepSec();
   }
 }
 
 function seqSched(when){
   if(!seqPlaying || typeof actx==='undefined' || !actx) return;
   const s = seqPlayStep;
-  const stepSec = 60/seqBpm/4, tickSec = stepSec/SEQ_AUTO_CORR;
+  const stepSec = seqStepSec(), tickSec = stepSec/SEQ_AUTO_CORR;
   // On-grid and late hits of this step
   for(let v=0;v<SEQ_NV;v++){
     const val=seqSteps[v][s]; if(val===SEQ_OFF) continue;
@@ -366,6 +372,9 @@ function seqStartPlay() {
   seqShowPlaying(btn, true);
   // Await context running before reading currentTime — Chrome auto-suspends after inactivity
   const doStart = () => {
+    clearInterval(seqTimer);
+    // MIDI sync: the incoming clock moves the steps (luma_midisync.js)
+    if (typeof syncExternal === 'function' && syncExternal()) { if (seqPlaying) syncPlayStarted(); return; }
     seqNextT = actx.currentTime + 0.05;
     clearInterval(seqTimer);
     seqTimer = setInterval(seqTick, SEQ_TIMER_MS);
@@ -888,7 +897,8 @@ function seqSetEmu(on, knob) {
 function seqSetBpm(bpm) {
   seqBpm=Math.max(40,Math.min(250,Math.round(bpm)||120));
   const sl=document.getElementById('seqBpmIn'); if(sl) sl.value=seqBpm;
-  const lbl=document.getElementById('seqBpmLbl'); if(lbl) lbl.textContent=seqBpm;
+  const lbl=document.getElementById('seqBpmLbl');
+  if(lbl && !(typeof syncExternal==='function' && syncExternal())) lbl.textContent=seqBpm;  // else the clock's tempo
 }
 
 function seqSetStepCount(n) {

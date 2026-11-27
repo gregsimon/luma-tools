@@ -196,6 +196,11 @@ class PicoROM {
                 kind = PacketKind.Identify;
                 payload = new Uint8Array(0);
                 break;
+            case 'Bootsel':
+                // Restart into the RP2040's USB boot mode (the RPI-RP2 drive): F9 00, no reply
+                kind = PacketKind.Bootsel;
+                payload = new Uint8Array(0);
+                break;
             case 'ParameterGet':
                 kind = PacketKind.ParameterGet;
                 payload = this.stringToZeroTerminatedArray(packet.param);
@@ -662,8 +667,31 @@ async function readImageFromPicoROM(progressCallback = null) {
     }
 }
 
+/**
+ * Restart a PicoROM into USB boot mode (BOOTSEL), as `picorom usb-boot <name>` does (v1.7):
+ * open the port and read the "PicoROM Hello" greeting, then send the Bootsel packet (F9 00).
+ * The firmware calls rom_reset_usb_boot() and drops off USB without answering; the RP2040 then
+ * shows up as the RPI-RP2 drive, where a .uf2 firmware file can be copied.
+ * @returns {Promise<string|null>} - the PicoROM's name, if it could be read first
+ */
+async function usbBootPicoROM() {
+    const port = await requestPicoROMDevice();
+    const picoROM = new PicoROM(port);
+    let name = null;
+    try {
+        await picoROM.open();
+        try { name = await picoROM.getName(); } catch (_) { /* the name is only for the message */ }
+        await picoROM.sendPacket({ type: 'Bootsel' });
+    } finally {
+        // The device is going away: closing may fail, and that's expected
+        try { await picoROM.close(); } catch (e) { console.debug('PicoROM close after USB boot:', e); }
+    }
+    return name;
+}
+
 // Export the API functions
 window.PicoROM = {
+    usbBoot: usbBootPicoROM,
     listDevices: listPicoROMs,
     upload: uploadToPicoROM,
     requestDevice: requestPicoROMDevice,

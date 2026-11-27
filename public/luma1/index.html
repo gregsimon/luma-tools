@@ -34,9 +34,11 @@
   <script src="js/tooltips.js"></script>
   <script src="js/luma_firmware.js"></script>
   <script src="js/luma_sequencer.js"></script>
+  <script src="js/luma_midisync.js"></script>
   <script src="js/luma_autopilot.js"></script>
   <script src="js/luma_settings.js"></script>
   <script src="js/luma_autosave.js"></script>
+  <script src="js/luma_claude.js"></script>
   <title>Luma Tools</title>
 </head>
 
@@ -89,6 +91,7 @@
         <input type="button" value="Logout" onclick="logout()" />
       </div>
       <input type="button" id="login_button" value="Login with Google" onclick="login()" data-tooltip="btn_login" />
+      <input type="button" id="claude_link" class="ctl-1" value="MCP Off" />
       <label class="field">MIDI Device <select id='midi_out_device' onchange='changeMidiOut();' data-tooltip="midi_out_device">
         <!--<option value="">No MIDI connection</option>-->
       </select></label>
@@ -157,11 +160,11 @@
       <!-- Auto Chop: its sliders show to the left of the button, so the button doesn't move -->
       <div class="toolbar-group toolbar-end chop_group">
         <span id="chop_sliders" class="chop_sliders" hidden>
-          <label class="field" title="How small a jump or swell in loudness starts a new sound: higher finds more sounds">Sensitivity<input type="range" id="chop_sensitivity" min="1" max="10" step="1" /><span id="chop_sensitivity_value" class="chop_value"></span></label>
-          <label class="field" title="How far below the loudest point counts as silence between sounds: lower finds gaps in quieter tails">Silence<input type="range" id="chop_silence" min="20" max="60" step="2" /><span id="chop_silence_value" class="chop_value"></span></label>
+          <label class="field" data-tooltip="chop_sensitivity">Sensitivity<input type="range" id="chop_sensitivity" min="1" max="10" step="1" /><span id="chop_sensitivity_value" class="chop_value"></span></label>
+          <label class="field" data-tooltip="chop_silence">Silence<input type="range" id="chop_silence" min="20" max="60" step="2" /><span id="chop_silence_value" class="chop_value"></span></label>
         </span>
         <input type="button" id="auto_chop_button" class="ctl-1" value="Auto Chop Off" onclick="toggleAutoChop()"
-          title="Find the separate sounds in a multisample. Click one to select it; drag it to a slot to put just that sound there. Drag an edge to move it; double-click to split a sound, or on a shared edge to join two." />
+          data-tooltip="btn_auto_chop" />
       </div>
     </div>
 
@@ -325,6 +328,10 @@ Spacebar toggles play∕stop" class="ctl-2 seq-play-btn"><span class="seq-play-i
           BPM
           <input type="range" id="seqBpmIn" min="40" max="250" value="120" style="accent-color:rgb(214,144,30);">
           <span id="seqBpmLbl" class="seq-bpm-lbl">120</span>
+          <select id="seqSyncSel" class="seq-sync-sel" data-tip="Sync: where the tempo comes from.
+Internal sync: the BPM slider.
+A MIDI input: its MIDI clock sets the tempo, and its Start, Stop
+and Continue play and stop the pattern (or the chain played last)."><option value="">Internal sync</option></select>
         </span>
         <span class="seq-ctrl-group">
           <select id="seqLenSel" data-tip="Pattern length — sets where the pattern loops
@@ -615,6 +622,7 @@ Escape, this button or the grid's own pattern cancels." />
       <a href="mailto:gregsimon@gmail.com">Feedback</a>
       <a href="policy.html">Privacy Policy</a>
       <a href="terms.html">Terms of Service</a>
+      <a href="mcp/">Make beats with AI</a>
       <a href="https://github.com/gregsimon/luma-tools">GitHub</a>
       <span>Luma-1 firmware <span id="firmware_version">??</span></span>
       <span>SN <span id="serial_number">??</span></span>
