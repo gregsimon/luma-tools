@@ -149,6 +149,7 @@ function saveDrivePath(path) {
 const DRIVE_ICON_FOLDER = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M1.5 3h4.2l1.5 1.5h7.3v8.5h-13z"/></svg>`;
 const DRIVE_ICON_FILE = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="none" stroke="currentColor" d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/></svg>`;
 const DRIVE_ICON_COMPUTER = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1" fill="none" stroke="currentColor"/><path d="M5 14h6M8 11v3" stroke="currentColor"/></svg>`;
+const DRIVE_ICON_LUMA = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="4.5" width="13" height="7" rx="1" fill="none" stroke="currentColor"/><path d="M4 9h1.5M7.25 9h1.5M10.5 9H12" stroke="currentColor" stroke-width="1.5"/><path d="M4 6.5h8" stroke="currentColor" stroke-width=".8"/></svg>`;
 const DRIVE_ICON_CLOCK = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M8 4v4.5l3 1.5" fill="none" stroke="currentColor"/></svg>`;
 
 function driveIsFolder(item) {
@@ -181,6 +182,8 @@ function driveEl(tag, className, text) {
 //   onBrowseAll(): adds "Browse all of Drive" to the sidebar
 //   local: adds "This Computer" to the sidebar; renderLocal() returns what it shows
 //   drive: false leaves Google Drive out of the sidebar (no Drive configured)
+//   places: more sidebar items after This Computer, [{kind, label, icon, render(), refresh(), show()}]:
+//     render() returns what the place shows; show() (optional) hides the item while it returns false
 //   isConnected(), connect(): when given, Drive asks to connect until isConnected()
 class DriveBrowser {
   constructor(container, options = {}) {
@@ -257,6 +260,7 @@ class DriveBrowser {
     if (this.options.local) {
       addItem(DRIVE_ICON_COMPUTER, "This Computer", kind === "local", () => this.showLocal());
     }
+    this.visiblePlaces().forEach(p => addItem(p.icon || DRIVE_ICON_FOLDER, p.label, kind === p.kind, () => this.showPlace(p.kind)));
     if (this.options.drive === false) return;
     this.sidebar.append(driveEl("div", "drive-sidebar-heading", "Google Drive"));
     addItem(DRIVE_ICON_FOLDER, DRIVE_APP_FOLDER_NAME, kind === "folder" || kind === "connect", () => this.openApp());
@@ -297,6 +301,21 @@ class DriveBrowser {
 
   openApp() {
     return this.start([]);
+  }
+
+  visiblePlaces() {
+    return (this.options.places || []).filter(p => !p.show || p.show());
+  }
+  place(kind) {
+    return (this.options.places || []).find(p => p.kind === kind);
+  }
+
+  showPlace(kind, record = true) {
+    this.location = { kind };
+    this.columns = [];
+    this.selectedFile = null;
+    if (record) this.recordHistory();
+    this.render();
   }
 
   showLocal(record = true) {
@@ -475,6 +494,7 @@ class DriveBrowser {
     this.historyIndex = index;
     const state = this.history[index];
     if (state.location.kind === "local") this.showLocal(false);
+    else if (this.place(state.location.kind)) this.showPlace(state.location.kind, false);
     else if (state.location.kind === "folder") this.openPath(state.path, state.fileId, false);
     else if (state.location.kind === "recent") this.openRecent(false);
     else this.search(state.location.query, false);
@@ -483,6 +503,8 @@ class DriveBrowser {
   refresh() {
     if (!this.location || this.location.kind === "connect") return this.start();
     if (this.location.kind === "local") return;
+    const place = this.place(this.location.kind);
+    if (place) return place.refresh && place.refresh();
     if (this.location.kind === "folder") {
       this.columns.forEach(c => driveInvalidateFolder(c.folder.id));
       const path = this.path();
@@ -552,6 +574,12 @@ class DriveBrowser {
   }
 
   render() {
+    // a place that is hidden now (e.g. Luma-1 in Luma-Mu mode): show This Computer instead
+    const place = this.place(this.location.kind);
+    if (place && place.show && !place.show()) {
+      if (this.options.local) return this.showLocal();
+      if (this.options.drive !== false) return this.start();
+    }
     this.renderSidebar();
     this.renderPath();
     this.backBtn.disabled = this.historyIndex <= 0;
@@ -562,6 +590,7 @@ class DriveBrowser {
     this.columnsEl.innerHTML = "";
     if (this.location.kind === "local") this.columnsEl.append(this.options.renderLocal());
     if (this.location.kind === "connect") this.columnsEl.append(this.renderConnect());
+    if (place) this.columnsEl.append(place.render());
     this.columns.forEach((column, index) => this.columnsEl.append(this.renderColumn(column, index)));
     const picked = this.selectedFiles();
     if (picked.length > 1) this.columnsEl.append(this.renderPreviewMany(picked));
@@ -574,6 +603,7 @@ class DriveBrowser {
   renderPath() {
     this.pathBar.innerHTML = "";
     const titles = { local: "This Computer", connect: "Google Drive" };
+    (this.options.places || []).forEach(p => { titles[p.kind] = p.label; });
     if (titles[this.location.kind]) {
       this.pathBar.append(driveEl("span", "drive-path-item current", titles[this.location.kind]));
       return;

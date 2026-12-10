@@ -864,6 +864,16 @@ select {
   background: rgb(24, 24, 24);
 }
 #lumamu_editor_frame[hidden] { display: none; }
+/* The Luma-Mu MIDI Editor and Advanced tabs (mu/midi/, mu/advanced.html): sized to their page */
+.mu_page_frame { display: block; width: 100%; height: 480px; border: 0; }
+/* What the MIDI Editor tab needs, above the editor */
+.mu_tab_note {
+  margin: var(--space-s) 0 var(--space-m); padding: var(--space-s) var(--space-m);
+  border-left: 3px solid rgb(236, 170, 90); background: rgb(30, 30, 30);
+  color: rgb(190, 190, 190); line-height: 1.45; max-width: 980px;
+}
+.mu_tab_note b { color: rgb(236, 221, 223); }
+.mu_tab_note a { color: rgb(236, 170, 90); }
 
 /* Per-instrument LM-1 shuffle menu (row header) */
 .seq-shuf-sel {
@@ -1147,3 +1157,36 @@ select {
 .mcp-tip-status { padding: 4px 8px; border-radius: 4px; background: #333; }
 .mcp-tip-status.mcp-tip-on { background: rgb(40, 100, 55); }
 .mcp-tip-status.mcp-tip-wait { background: #4a4330; }
+
+/* Luma-1 Banks window (luma_banklist.js); overlay and frame are the Load/Save dialog's */
+.banklist-dialog { height: min(640px, 100%); }
+.banklist-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid #444; }
+.banklist-bar input[type="button"] { width: auto; padding: 0 12px; }
+.banklist-check { color: #ccc; display: inline-flex; align-items: center; gap: 4px; }
+.banklist-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 8px 10px 0; }
+.banklist-col { display: flex; flex-direction: column; min-height: 0; border: 1px solid #444; border-radius: 6px; }
+.banklist-head { padding: 6px 10px; color: #ddd; font-weight: 600; border-bottom: 1px solid #444; }
+.banklist-list { flex: 1; min-height: 0; overflow-y: auto; }
+.banklist-row { display: flex; align-items: center; gap: 8px; padding: 3px 8px; border-bottom: 1px solid #333; }
+/* Load, Read, Rename (and Write in the Librarian): as wide as their words, so the name gets the room */
+.banklist-row input[type="button"] { width: auto; flex-shrink: 0; padding: 0 10px; }
+.banklist-row:hover { background: rgb(44, 44, 44); }
+.banklist-num { font-variant-numeric: tabular-nums; color: #999; min-width: 2ch; }
+.banklist-name { min-width: 0; color: #ddd; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.banklist-absent .banklist-name { color: #666; font-style: italic; }
+.banklist-active { background: rgba(80, 140, 220, .16); }
+.banklist-tag { font-size: 11px; color: #9cf; border: 1px solid #58a; border-radius: 4px; padding: 0 5px; }
+.banklist-empty { padding: 12px; color: #888; font-style: italic; }
+.banklist-note { padding: 8px 12px 0; color: #999; font-size: 12px; line-height: 1.4; }
+.banklist-status { color: #aaa; font-style: italic; }
+.banklist-status.error { color: #ffb3b3; }
+@media (max-width: 900px) { .banklist-cols { grid-template-columns: minmax(0, 1fr); } }
+.banklist-remote { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 0 10px; font-size: 13px; }
+.banklist-remote:not(:empty) { padding: 6px 10px; border-bottom: 1px solid #444; }
+.banklist-off { color: #ffb3b3; }
+.banklist-on { color: #9d9; }
+.banklist-chan { color: #aaa; }
+/* the same lists as the Librarian's Luma-1 place (inside the browser's columns area) */
+.banklist-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.banklist-panel .banklist-cols { padding-bottom: 0; }
+.banklist-panel-status { padding: 6px 12px 8px; min-height: 1.4em; }

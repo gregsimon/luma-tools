@@ -1,6 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 
-// Luma-Mu editor: PicoROM FW Update Mode (Advanced section). As `picorom usb-boot <name>` (PicoROM v1.7) does: open the serial
+// Luma-Mu Advanced tab (mu/advanced.html): PicoROM FW Update Mode. As `picorom usb-boot <name>` (PicoROM v1.7) does: open the serial
 // port, read "PicoROM Hello", send the Bootsel packet F9 00 (no reply), so the PicoROM restarts as the
 // RPI-RP2 drive for a new firmware (DAC or PicoROM ROM). A warning dialog comes first.
 
@@ -32,11 +32,12 @@ async function openWithMockPicoROM(page: Page) {
     Object.defineProperty(navigator, 'serial', { configurable: true,
       value: { requestPort: async () => { w.__requested++; return port; }, getPorts: async () => [port] } });
   });
-  await page.goto('/luma1/mu/');
-  // in the Advanced section, folded at first
-  await expect(page.locator('#usb_boot_picorom')).toBeHidden();
-  await page.click('#advanced_panel summary');
+  await page.goto('/luma1/mu/advanced.html');
   await expect(page.locator('#usb_boot_picorom')).toHaveText('PicoROM FW Update Mode');
+  // It says which firmware it works from, and how to leave the DAC firmware
+  await expect(page.locator('#advanced_page')).toContainText('PicoROM MIDI firmware');
+  await expect(page.locator('#advanced_page')).toContainText('USB');
+  await expect(page.locator('#advanced_page')).toContainText('GND');
 }
 
 test('Cancel in the warning sends nothing to the PicoROM', async ({ page }) => {

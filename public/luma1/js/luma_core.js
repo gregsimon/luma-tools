@@ -68,6 +68,8 @@ const TAB_MIDI_MONITOR = 2;
 const TAB_UTILITIES = 3;
 const TAB_LIBRARIAN = 4;
 const TAB_FIRMWARE = 5;
+const TAB_MU_MIDI = 6;
+const TAB_MU_ADVANCED = 7;
 
 // send/receive device command IDs
 const CMD_SAMPLE = 0x00;
@@ -75,6 +77,7 @@ const CMD_SAMPLE_BANK = 0x01;
 const CMD_RAM_BANK = 0x02;
 const CMD_PARAM = 0x04;
 const CMD_UTIL = 0x05;
+const CMD_BANK_LIST = 0x06;   // the SD card's 100 voice or pattern bank names (firmware 0.948+, luma_banklist.js)
 const CMD_REQUEST = 0x08;
 
 const SX_VOICE_BANK_NAME = 0x00;
@@ -317,6 +320,9 @@ function luma1_init() {
   populate_bank_select(document.getElementById("bankId2"));
   populate_bank_select(document.getElementById("ram_bankId"), "ACTIVE");
   // The Name field is only used for an SD pattern bank (00–99): shown only then, so the row keeps its room
+  // "Luma-1 Banks…" at the end of the Pattern Bank menu opens the bank list (luma_banklist.js); before the
+  // Name field's listener, which it keeps from seeing the entry
+  if (typeof bankListMenuEntry === "function") bankListMenuEntry(document.getElementById("ram_bankId"));
   document.getElementById("ram_bankId")?.addEventListener("change", () => { if (typeof ramUpdateNameField === "function") ramUpdateNameField(); });
 
   // populate the slot fields for both modes
@@ -492,6 +498,12 @@ function luma1_init() {
 
   document.getElementById("firmware_tab_button").onclick = () => {
     switchTab(TAB_FIRMWARE);
+  };
+  document.getElementById("mu_midi_tab_button").onclick = () => {
+    switchTab(TAB_MU_MIDI);
+  };
+  document.getElementById("mu_advanced_tab_button").onclick = () => {
+    switchTab(TAB_MU_ADVANCED);
   };
 
   // MIDI log
@@ -700,6 +712,8 @@ function switchTab(newTab) {
   de("midi_monitor_tab").style.display = "none";
   de("librarian_tab").style.display = "none";
   de("firmware_tab").style.display = "none";
+  de("mu_midi_tab").style.display = "none";
+  de("mu_advanced_tab").style.display = "none";
   switch (newTab) {
     case TAB_SAMPLE_EDITOR:
       de("sample_editor_tab").style.display = "block";
@@ -722,9 +736,20 @@ function switchTab(newTab) {
       de("librarian_tab").style.display = "block";
       // Save is enabled when there's something to save
       if (typeof updateLibrarianActions === 'function') updateLibrarianActions();
+      // The Luma-1 place shows in Luma-1 mode only, and its Write buttons follow the editors
+      if (typeof librarianBrowser !== 'undefined' && librarianBrowser && librarianBrowser.location &&
+          librarianBrowser.location.kind !== "folder") librarianBrowser.render();
       break;
     case TAB_FIRMWARE:
       de("firmware_tab").style.display = "block";
+      break;
+    case TAB_MU_MIDI:
+      de("mu_midi_tab").style.display = "block";
+      showMuPageFrame("mu_midi_frame");
+      break;
+    case TAB_MU_ADVANCED:
+      de("mu_advanced_tab").style.display = "block";
+      showMuPageFrame("mu_advanced_frame");
       break;
   }
   // Autosave keeps which tab shows, so a restore comes back to it
@@ -808,6 +833,11 @@ function updateUIForMode(mode) {
     document.querySelectorAll(".luma1_only").forEach(el => el.style.display = "");
     document.getElementById("midi_monitor_tab_button").style.display = "block";
     document.getElementById("firmware_tab_button").style.display = "block";
+    document.querySelectorAll(".lumamu_tab").forEach(el => el.style.display = "none");
+    // The Luma-Mu tabs aren't in Luma-1 mode
+    if (de("mu_midi_tab").style.display !== "none" || de("mu_advanced_tab").style.display !== "none") {
+      switchTab(TAB_SAMPLE_EDITOR);
+    }
     if (ENABLE_LIBRARIAN) {
       document.getElementById("librarian_tab_button").style.display = "block";
     } else {
@@ -834,6 +864,7 @@ function updateUIForMode(mode) {
     document.querySelectorAll(".luma1_only").forEach(el => el.style.display = "none");
     document.getElementById("midi_monitor_tab_button").style.display = "none";
     document.getElementById("firmware_tab_button").style.display = "none";
+    document.querySelectorAll(".lumamu_tab").forEach(el => el.style.display = "block");
     if (ENABLE_LIBRARIAN) {
       document.getElementById("librarian_tab_button").style.display = "block";
     } else {
@@ -994,6 +1025,23 @@ function showLumaMuEditor(show) {
     stopLumaMuEditor();
   }
 }
+
+// ─── Luma-Mu MIDI Editor and Advanced tabs ─────────────────────────────────
+// Each shows its own page (mu/midi/index.html, mu/advanced.html) in an iframe, loaded the first
+// time its tab opens. The page reports its height ({lumaFrame: "height"}, mu/js/frame_embed.js),
+// and the frame shows all of it, so the app's page scrolls as one.
+function showMuPageFrame(id) {
+  const frame = document.getElementById(id);
+  if (frame && !frame.getAttribute("src")) frame.src = frame.dataset.src;
+}
+
+window.addEventListener("message", (event) => {
+  const msg = event.data;
+  if (!msg || msg.lumaFrame !== "height") return;
+  if (location.protocol !== "file:" && event.origin !== location.origin) return;
+  const frame = [...document.querySelectorAll(".mu_page_frame")].find(f => f.contentWindow === event.source);
+  if (frame) frame.style.height = Math.ceil(msg.height) + "px";
+});
 
 function stopLumaMuEditor() {
   if (lumaMuIsReady) lumaMuApi.stop().catch(() => {});

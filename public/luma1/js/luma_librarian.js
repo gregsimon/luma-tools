@@ -305,6 +305,8 @@ function buildLibrarianUI(container) {
     Select a file, then choose what to load it as. Save stores what's in the editors, starting where the browser is.
     In Google Drive, your sounds and banks live in the <strong>LumaTools</strong> folder; this app can only see
     files it created and files you open with <strong>Browse all of Drive</strong>.
+    <span class="luma1_only"><strong>Luma-1</strong> lists the voice and pattern banks on its SD card: Load them on the Luma-1,
+    Read them into the editors, or Write the editors' work into them (Luma-1 firmware 0.948 or later).</span>
   `;
   container.appendChild(help);
 
@@ -365,9 +367,15 @@ function buildLibrarianUI(container) {
     // Double-click or Enter: load it as what it most likely is
     onOpen: (file) => loadLibrarianSelection(fileLoadKinds(file.name, file.size)[0]),
     onChange: updateLibrarianActions,
-    onBrowseAll: () => showDrivePicker("any")
+    onBrowseAll: () => showDrivePicker("any"),
+    // The Luma-1's SD card: its voice and pattern banks by name (luma_banklist.js, firmware 0.948+)
+    places: typeof bankListPanel === "function" ? [{
+      kind: "luma1", label: "Luma-1", icon: DRIVE_ICON_LUMA,
+      render: bankListPanel, refresh: bankListRefresh,
+      show: () => current_mode === "luma1"
+    }] : []
   });
-  if (current_mode !== "luma1") actions.querySelectorAll(".luma1_only").forEach(b => b.style.display = "none");
+  if (current_mode !== "luma1") container.querySelectorAll(".luma1_only").forEach(b => b.style.display = "none");
   // Start where loads and saves last went: This Computer until Drive has been used
   if (lastStorageLocation() === "local" || (!lastStorageLocation() && !hasValidDriveToken())) librarianBrowser.showLocal();
   else librarianBrowser.start();
@@ -440,6 +448,7 @@ async function loadLibrarianSelection(kind, choice) {
 function librarianStart() {
   if (!librarianBrowser || !librarianBrowser.location) return undefined;
   if (librarianBrowser.location.kind === "local") return { local: true };
+  if (librarianBrowser.location.kind === "luma1") return undefined; // Write in the list saves to the Luma-1
   return { path: librarianBrowser.path() };
 }
 

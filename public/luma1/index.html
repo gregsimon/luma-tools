@@ -24,6 +24,7 @@
   <script src="js/luma_history.js"></script>
   <script src="js/luma_drumsynth.js"></script>
   <script src="js/luma_midi.js"></script>
+  <script src="js/luma_banklist.js"></script>
   <script src="js/luma_binformat.js"></script>
   <script src="js/luma_files.js"></script>
   <script src="js/luma_librarian.js"></script>
@@ -84,6 +85,8 @@
       <div class="tab_button" id="midi_monitor_tab_button">MIDI Monitor</div>
       <div class="tab_button" id="librarian_tab_button">Librarian</div>
       <div class="tab_button" id="firmware_tab_button">Firmware</div>
+      <div class="tab_button lumamu_tab" id="mu_midi_tab_button" style="display:none;">MIDI Editor</div>
+      <div class="tab_button lumamu_tab" id="mu_advanced_tab_button" style="display:none;">Advanced</div>
     </div>
     <div style="display:flex; align-items:center; gap:var(--space-m); margin-bottom:var(--space-xs);">
       <div id="user_info" style="display: none; align-items: center; gap:var(--space-s);">
@@ -225,6 +228,7 @@
             data-tooltip="btn_read_bank" />
           <label class="field"><span class="lead-label">Which Bank</span><select id='bankId2' class="ctl-1" data-tooltip="select_bank_id"></select></label>
           <label class="field">Bank Name <input type='text' class="ctl-2" value='Untitled' id='bank_name' data-tooltip="input_bank_name" /></label>
+          <input type='button' class="ctl-2" value="Luma-1 Banks…" onclick="showBankList()" data-tooltip="btn_bank_list" />
         </div>
         <div class="toolbar-group toolbar-end">
           <input type='button' class="storage_button" value="Load Bank" onclick="showLoadDialog('bank')"
@@ -559,6 +563,21 @@ Escape, this button or the grid's own pattern cancels." />
       <!-- Content populated by luma_librarian.js updateLibrarianUI() -->
     </div>
   </div> <!-- Librarian-->
+
+  <!-- Luma-Mu mode: the MIDI Editor for the PicoROM MIDI firmware (mu/midi/), and Advanced (mu/advanced.html).
+       Each is its own document in an iframe, loaded the first time its tab opens -->
+  <div id="mu_midi_tab" class="main_section" style="display:none;">
+    <p class="mu_tab_note" id="mu_midi_requirement">
+      <b>Needs a PicoROM running the PicoROM MIDI firmware.</b> That firmware turns the Luma-Mu into a USB MIDI sound module,
+      and this editor sets up its sounds over MIDI. With a plain EPROM, or a PicoROM running the original PicoROM firmware or
+      the PicoROM DAC firmware, the Luma-Mu has no MIDI port, so there is nothing here to edit. To install the MIDI firmware,
+      use <b>PicoROM FW Update Mode</b> in the <a href="#" onclick="switchTab(TAB_MU_ADVANCED); return false;">Advanced</a> tab.
+    </p>
+    <iframe id="mu_midi_frame" class="mu_page_frame" allow="midi" title="Luma-Mu MIDI Editor" data-src="mu/midi/index.html"></iframe>
+  </div>
+  <div id="mu_advanced_tab" class="main_section" style="display:none;">
+    <iframe id="mu_advanced_frame" class="mu_page_frame" allow="serial" title="Luma-Mu Advanced" data-src="mu/advanced.html"></iframe>
+  </div>
 
   <!-- FIRMWARE page -->
   <div id="firmware_tab" class="main_section" style="display:none;">

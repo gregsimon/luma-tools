@@ -14,7 +14,7 @@ Luma-tools supports two different hardware devices. You can switch between them 
 
 | | Luma-1 | Luma-mu |
 |---|---|---|
-| Tabs | Sample Editor, Pattern Editor, MIDI Monitor, Librarian, Firmware | Sample Editor, Librarian |
+| Tabs | Sample Editor, Pattern Editor, MIDI Monitor, Librarian, Firmware | Sample Editor, Librarian, MIDI Editor, Advanced |
 | Voice slots | 10 (BASS … RIMSHOT) | 8 (SLOT 0 … SLOT 7), 16 KB each |
 | Connection | WebMIDI | PicoROM over Web Serial, or ROM file export |
 
@@ -39,6 +39,8 @@ In Luma-mu mode the Sample Editor tab hosts a dedicated Luma-mu editor (`public/
 - **Saving:** **Export ROM** (bank name becomes the file name), **Export bank ZIP** (per-slot `.bin` + `.wav`), **Save project** (`.luma.zip` with original audio, edits, selections and slot pitches), **Export selection** as WAV.
 - **PicoROM:** **Program PicoROM** and **Read PicoROM** (the read goes through the normal import, including the 256 KB half chooser).
 - **Librarian:** in Luma-mu mode the Librarian opens Drive files in the Luma-mu editor and saves its selection (`.bin` + `.wav`) and bank ZIP.
+- **MIDI Editor tab:** the editor for the **PicoROM MIDI firmware**, which turns the Luma-mu into a USB MIDI sound module: the 8 sample players (channels 1–8), the bass synth (channel 9) and the drum synths (channels 10–16), presets and the user library, the front-panel link and the CPU meter. It talks to the module over Web MIDI (the "Luma-mu MIDI" port) with CCs and Program Change only. It needs a PicoROM running the MIDI firmware: with an EPROM, the original PicoROM firmware or the DAC firmware the Luma-mu has no MIDI port, as the tab says above the editor. It is `public/luma1/mu/midi/`, copied from the firmware project's `web/` folder: when updating it, keep the three Luma Tools lines at the end of its `<head>`.
+- **Advanced tab:** links to the Luma-mu firmware files on GitHub (https://github.com/Deftaudio/Luma/tree/main/Luma-mu). **PicoROM FW Update Mode** restarts the PicoROM as the RPI-RP2 drive, to copy another firmware (`.uf2`) onto it. It works from the original PicoROM firmware and the PicoROM MIDI firmware, which both have the PicoROM serial port. The PicoROM DAC firmware is a USB audio device with no serial port: to leave it, unplug the PicoROM's USB, set the voice knob to 0, power on the rack and within 3 seconds turn the knob 0 → 7 → 0 → 7 → 5 (both LEDs light), then plug USB in. DAC firmware from before this gesture needs the **USB** and **GND** pads jumpered while powering on.
 
 Banks prepared in earlier versions at 24 kHz will play at a different pitch and speed on the module than banks prepared by this editor; old bank ZIPs still import.
 
@@ -76,7 +78,10 @@ How luma.tools talks to the Luma-1, checked against its Z-80 ROM (v1.31) and its
 - **Pattern banks on the SD card.** Writing patterns to bank 00–99 sends the full path
   `/RAMBANKS/NN/NAME.BIN` (the firmware uses the name field as the path; an empty one deleted the bank
   and wrote nothing). The Name field appears when an SD bank is chosen. Load a bank on the Luma-1 with
-  MENU 02.
+  MENU 02. That leaves 6 characters for the name. **Firmware 0.951** stores a name without a `/` as
+  `/RAMBANKS/NN/<name>`, so once the Luma-1 reports 0.951 or later the Name field takes 19 characters
+  (spaces too) and `NAME.BIN` is sent on its own. Older or unknown firmware gets the full path, which
+  every version accepts. 0.951 also creates a bank's folder when it's missing.
 - **Sample sizes.** A sample plays as 2 KB (exactly 2048 bytes), 4, 8 or 32 KB; TOM and CONGA share one
   32 KB chip and hold 16 KB each. Samples are trimmed to their slot when they are put in it.
 - **Sample SysEx.** The firmware counts one byte more than it receives, and never finishes a message
@@ -88,6 +93,33 @@ How luma.tools talks to the Luma-1, checked against its Z-80 ROM (v1.31) and its
   4k, 8k or 32k.
 - **Bank zips** can carry the patterns: a patterns file next to `BANKNAME.TXT` loads into the Pattern
   Editor with the samples ("Bank zip with patterns" in Save Bank).
+- **Luma-1 Banks** (firmware 0.948 and later). The **Luma-1 Banks…** button (Voice Bank row; in the Pattern Editor, the
+  last entry of the Pattern Bank menu), and **Luma-1** in the Librarian's sidebar (next to This Computer and Google
+  Drive, Luma-1 mode only) list the voice banks and pattern banks on the SD card by name, using the bank-list
+  SysEx: request `0E` with the list type (0 voice banks, 1 pattern banks), reply `06` with a 32-byte
+  header (count 100, the loaded voice bank) and 100 entries of 32 bytes (bit 0 of byte 0 = in use,
+  bytes 1–24 = the name: `BANKNAME.TXT` for a voice bank, the file name for a pattern bank). The two
+  lists are asked for one after the other, as the Luma-1 reads about 100 SD folders for each.
+  **Read** copies a bank into the Sample Editor or Pattern Editor; **Load** and **Select on Luma-1**
+  remote-control the Luma-1 with Bank Select MSB (CC 0) and Program Change 0–99 on the chosen MIDI
+  channel: CC 0 = 0 selects a pattern (at the end of the current one while playing; not while CHAIN is
+  on or recording), 1 loads a voice bank, 2 loads a pattern bank (not while recording or in the menu;
+  the Z-80 restarts; before firmware 0.951 not while playing either, 0.951 stops playback first). The Luma-1 acts on them only with MENU 79 "MIDI Prog Change" set to 01, and
+  the Luma-1's own voice-bank loads now send CC 0 = 1 + Program Change too.
+  Firmware 0.949 also reports MENU 79 and its MIDI channel in the list reply (header bytes 4 and 5,
+  valid when byte 6 is 1): the window then shows whether Program Change receive is on, offers
+  **Turn On** (SysEx parameter `0x0A` set to 1, read back), refuses Load and Select while it is off,
+  and sends on the Luma-1's channel. With 0.948 the channel is read with parameter `0x01`.
+  **Rename** renames a bank in place on the SD card with the name utility SysEx (`05`, no reply: name in
+  bytes 1–24, bank in 25, type in 26), then reads the list again to show what the Luma-1 stored. Voice
+  banks (type 0, `BANKNAME.TXT`) work on any firmware with bank lists, up to 23 characters. Pattern banks
+  (type 1) need **firmware 0.951**, which renames the bank's file: the name keeps its extension (`.BIN`),
+  and characters FAT can't hold become `_`, as the firmware does. Earlier firmware ignores it, so the
+  button is off until the Luma-1 reports 0.951.
+  In the Librarian each bank also has **Write**: the Sample Editor's bank (with the Sample Editor's
+  Write Bank code) or the Pattern Editor's patterns (as `/RAMBANKS/NN/NAME.BIN`, the Pattern Editor's
+  Write) go into that bank on the SD card; **Show empty banks** to write to a new one. The list shows the
+  written bank at once, and the Librarian's ⟳ reads both lists again.
 
 ## Luma-Sim
 Luma-Sim previews samples through a model of the playback hardware (µ-law conversion and a 555-timer sample clock with drift and jitter). The pitch knob is relative to noon (49% = the sample's own pitch). It is available in the Luma-1 Sample Editor and, separately, in the Pattern Editor.
@@ -107,7 +139,7 @@ Now you can drag samples in from the desktop (WAV, AIFF, FLAC, MP3, PCM) into th
 ## How it works
 The project is a client-side-only web application. It uses **WebMIDI** to communicate with the Luma-1 hardware, **Web Serial** to communicate with PicoROM/Luma-mu devices, and **WebAudio** for processing and playback. It is currently hosted on Firebase, but can be hosted anywhere since there are no server-side dependencies.
 
-- `public/luma1/` — the app shell, Luma-1 Sample Editor (`luma_core.js`, `luma_audio.js`, `luma_waveform.js`, `luma_files.js`), MIDI (`luma_midi.js`), Pattern Editor (`luma_sequencer.js`), Librarian, Firmware.
+- `public/luma1/` — the app shell, Luma-1 Sample Editor (`luma_core.js`, `luma_audio.js`, `luma_waveform.js`, `luma_files.js`), MIDI (`luma_midi.js`, Luma-1 Banks `luma_banklist.js`), Pattern Editor (`luma_sequencer.js`), Librarian, Firmware.
 - `public/luma1/mu/` — the Luma-mu editor (its own page, shown in an iframe in Luma-mu mode). The shell and Librarian talk to it with `postMessage` (`mu/js/luma_embed.js` ↔ `lumaMuBridge()` in `luma_core.js`).
 - `public/luma1/data/` — tooltips (`tooltips.en.js`), the default pattern bank (`default_ram.js`) and the firmware list. Data the app needs is shipped as scripts rather than fetched, so it also works when opened from disk.
 

@@ -83,5 +83,6 @@ dialog::backdrop { background: #0008; }
 dialog form { justify-content: flex-end; }
 .warning-dialog { max-width: 560px; line-height: 1.45; }
 .warning-dialog .section-heading { color: rgb(236, 170, 90); }
-/* A line of space above and below the Advanced section */
-#advanced_panel { margin-top: 1.6em; margin-bottom: 1.6em; }
+
+/* Advanced tab (advanced.html): links stand out from the notes, as in the MIDI Editor tab's note */
+.advanced-notes a, .advanced-notes a:visited { color: rgb(236, 170, 90); text-decoration: underline; }
