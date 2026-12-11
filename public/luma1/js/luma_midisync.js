@@ -40,7 +40,7 @@ function syncBpm() { const s = syncStepSec(); return s ? 60 / (s * 4) : null; }
 // Joining a running clock: the step the song is on next, so the pattern stays in time with it.
 function syncPlayStarted() {
   seqPlayStep = Math.ceil(syncClock / SYNC_CLOCKS_PER_STEP) % Math.max(1, seqNS);
-  if (performance.now() - syncLastTs > 500)
+  if (!syncLastTs || performance.now() - syncLastTs > 500)
     seqShowStatus(`Waiting for MIDI clock from ${syncWanted}${syncInput ? '' : ' (not connected)'}`);
 }
 
