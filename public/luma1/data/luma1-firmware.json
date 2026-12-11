@@ -1,5 +1,12 @@
 [
   {
+    "name": "Prebuilt 0.951",
+    "version": "0.951",
+    "url": "https://api.github.com/repos/joebritt/luma1/contents/TeensyCode/Prebuilt%200.951?ref=main",
+    "html_url": "https://github.com/joebritt/luma1/tree/main/TeensyCode/Prebuilt%200.951",
+    "commit_message": "Andrei's 0.951: MIDI Program Change control, SDS sample receive, bank list\n\nChanges from Andrei, verified by him on hardware. Prebuilt 0.951 added.\nFull release notes: TeensyCode/Prebuilt 0.951/RELEASE_NOTES_0.951.md\n\nNew MENU 79 \"MIDI Prog Change\" (00 = off, default; 01 = on). Bank Select (CC 0) picks what Program Change 0-99 does:\n  CC0 = 0 (or none): select pattern 00-99, like typing two digits. While playing it starts when the current pattern ends.\n  CC0 = 1: load voice bank 00-99 from SD.\n  CC0 = 2: load pattern bank 00-99 from SD (like MENU 02). The Z-80 restarts and playback stops.\nChanging voice banks on the front panel now sends CC0 = 1 + Program Change, so a sequencer can record it.\nBEHAVIOUR CHANGE: Program Change used to always load a voice bank. Now it does nothing unless MENU 79 is on,\nand loading a voice bank needs CC0 = 1 first.\n\nNew MENU 74 \"SDS Receive\": import one sample into any voice with the MIDI Sample Dump Standard, from the front panel.\n  00 keep pitch (24 kHz), 01 raw (no resampling), 02 lo-fi (12 kHz, twice the length, plays an octave up).\n  Tap a drum key, send the dump (DIN-5 or USB). 8-24 bit, any rate, stereo mixed to mono, with or without handshaking.\n\nLuma.tools / SysEx:\n  New command 6 \"bank list\": names and in-use flags for all 100 voice or pattern banks, plus active bank, MENU 79 and MIDI channel.\n  New parameter 0x0A: read/set MENU 79.\n  Name utility can now rename pattern banks. Pattern banks saved over SysEx can have names up to 23 characters.\n\nFixes:\n  Saving a pattern bank into an empty SD slot now creates the slot's folder (the save could fail silently).\n  Requesting an unknown SysEx parameter returns 0xFF instead of a random value.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+  },
+  {
     "name": "Prebuilt 0.945",
     "version": "0.945",
     "url": "https://api.github.com/repos/joebritt/luma1/contents/TeensyCode/Prebuilt%200.945?ref=main",
