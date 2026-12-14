@@ -1,5 +1,12 @@
 [
   {
+    "name": "Prebuilt 0.952",
+    "version": "0.952",
+    "url": "https://api.github.com/repos/joebritt/luma1/contents/TeensyCode/Prebuilt%200.952?ref=main",
+    "html_url": "https://github.com/joebritt/luma1/tree/main/TeensyCode/Prebuilt%200.952",
+    "commit_message": "Andrei's 0.952: SDS dumps from hardware samplers over DIN-5\n\nChanges from Andrei, tested by him on hardware with an Oberheim Prommer (MIDI DUMP mode). Prebuilt 0.952 added.\nFull release notes: TeensyCode/Prebuilt 0.952/RELEASE_NOTES_0.952.md\n\nFixes:\n  DIN-5 receive buffer is now 64 bytes + 4 KB (Serial1.addMemoryForRead). A long back-to-back SysEx stream\n  could overrun the 64-byte default while the OLED was busy, so an SDS dump from a hardware sampler was\n  ignored and menu 74 stayed on \"Waiting for dump...\". USB was not affected.\n  While menu 74 is waiting or receiving, handle_midi_in() drains up to 512 DIN bytes per call.\n  Other long SysEx transfers over DIN-5 (voice / pattern banks through a MIDI interface) benefit too.\n\nDiagnostics (USB serial, menu 74 only): SDS header details, the first SysEx messages ignored while\nwaiting for a header, and bad / missing packet counts.\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+  },
+  {
     "name": "Prebuilt 0.951",
     "version": "0.951",
     "url": "https://api.github.com/repos/joebritt/luma1/contents/TeensyCode/Prebuilt%200.951?ref=main",
