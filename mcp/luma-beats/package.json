@@ -1,0 +1,23 @@
+{
+  "name": "luma-beats-mcp",
+  "version": "0.2.1",
+  "description": "MCP server that lets an AI assistant (Claude and others) write beats and make drum sounds in LumaTools, the Luma-1 drum machine editor",
+  "type": "module",
+  "bin": { "luma-beats-mcp": "server.mjs" },
+  "main": "server.mjs",
+  "files": ["server.mjs", "README.md", "LICENSE"],
+  "scripts": {
+    "start": "node server.mjs",
+    "build:mcpb": "sh build_mcpb.sh"
+  },
+  "engines": { "node": ">=18" },
+  "keywords": ["mcp", "model-context-protocol", "claude", "luma-1", "drum-machine", "beats", "lumatools"],
+  "homepage": "https://luma.tools",
+  "repository": { "type": "git", "url": "git+https://github.com/gregsimon/luma-tools.git", "directory": "mcp/luma-beats" },
+  "license": "BSD-2-Clause",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "ws": "^8.18.0",
+    "zod": "^3.25.0"
+  }
+}

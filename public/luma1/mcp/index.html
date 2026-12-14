@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="../css/luma.css">
+    <link rel="icon" href="../images/lumatools-icon-32x32.png">
+    <title>Make Beats with AI - Luma Tools</title>
+    <style>
+      #mcp-content { max-width: 800px; margin: 40px auto; padding: 20px; line-height: 1.6; }
+      #mcp-content h1 { color: rgb(236,221,223); border-bottom: 2px solid rgb(138,138,138); padding-bottom: 10px; margin-bottom: 20px; }
+      #mcp-content h2 { color: rgb(236,221,223); margin-top: 34px; margin-bottom: 12px; }
+      #mcp-content h3 { color: rgb(236,221,223); margin-top: 20px; margin-bottom: 8px; }
+      #mcp-content p { margin-bottom: 14px; }
+      #mcp-content ol, #mcp-content ul { margin-bottom: 15px; padding-left: 28px; }
+      #mcp-content li { margin-bottom: 8px; }
+      #mcp-content a { color: #9a9a9a; text-decoration: underline; }
+      #mcp-content a:hover { color: rgb(236,221,223); }
+      #mcp-content code { background-color: rgb(15,15,15); padding: 2px 6px; border-radius: 3px; font-family: monospace; }
+      #mcp-content pre { background-color: rgb(15,15,15); padding: 10px 12px; border-radius: 4px; overflow-x: auto; font-family: monospace; font-size: 13px; line-height: 1.45; }
+      #mcp-content pre code { padding: 0; background: none; }
+      #mcp-content .download { display: inline-block; margin: 6px 0 14px; padding: 8px 16px; border-radius: 4px; text-decoration: none;
+        background: rgb(60,140,80); color: #fff; }
+      #mcp-content .download:hover { background: rgb(75,160,95); color: #fff; }
+      #mcp-content .muted { color: #9a9a9a; }
+      #mcp-content hr { border: none; border-top: 1px solid rgb(138,138,138); margin: 30px 0; }
+    </style>
+  </head>
+  <body>
+    <div id="mcp-content">
+      <h1>Make beats with an AI assistant</h1>
+      <p>Ask Claude for a beat in words, for example "a darkwave beat at 118 BPM with a gated snare and a 4-bar chain with a fill".
+        It writes the patterns and chains into the Pattern Editor, makes drum sounds with the Drum Synth, loads samples and plays
+        them in LumaTools. Undo takes back anything it did.</p>
+      <p>It works through <b>luma-beats</b>, a small helper that runs on your computer next to your AI app
+        (an <a href="https://modelcontextprotocol.io">MCP</a> server). Your AI app starts and stops it by itself;
+        you set it up once.</p>
+
+      <h2>1. Install the helper (once)</h2>
+
+      <h3>Claude desktop app: one-click extension</h3>
+      <a class="download" href="luma-beats.mcpb" download>Download LumaTools Beats (luma-beats.mcpb)</a>
+      <ol>
+        <li>Open the downloaded <code>luma-beats.mcpb</code>; the Claude desktop app shows an install window. Click <b>Install</b>.
+          (Or in Claude: Settings → Extensions, and drag the file in.)</li>
+        <li>Optional settings (Settings → Extensions → LumaTools Beats → Configure):
+          <ul>
+            <li><b>Sample folders</b>: your own drum sample folders, for Claude to search and load.</li>
+            <li><b>Freesound API key</b>: for free samples from Freesound.org (see below).</li>
+            <li><b>Backups folder</b>: where Claude saves a backup of your kit and patterns before replacing them.</li>
+          </ul></li>
+      </ol>
+      <p class="muted">Nothing else to install: the Claude desktop app brings what the extension needs.</p>
+
+      <h3>Claude Code, and other AI apps: from npm</h3>
+      <p>The helper is on npm as <a href="https://www.npmjs.com/package/luma-beats-mcp">luma-beats-mcp</a>. It needs
+        <a href="https://nodejs.org">Node.js</a> 18 or newer. You don't install it by hand: your AI app runs it with
+        <code>npx</code>, which downloads it the first time and keeps it up to date.</p>
+      <p>In Claude Code, run once (in Terminal):</p>
+      <pre><code>claude mcp add --scope user luma-beats -- npx -y luma-beats-mcp@latest</code></pre>
+      <p>Other apps that run local MCP servers (Cursor, VS Code, Gemini CLI, LM Studio, or the Claude desktop app without
+        the extension under Settings → Developer → Edit Config) take the same command in their MCP settings:</p>
+      <pre><code>"luma-beats": { "command": "npx", "args": ["-y", "luma-beats-mcp@latest"] }</code></pre>
+      <p>Or install it once for the whole computer and use the <code>luma-beats-mcp</code> command instead of npx:</p>
+      <pre><code>npm install -g luma-beats-mcp</code></pre>
+      <p class="muted">Update it with <code>npm update -g luma-beats-mcp</code>. Apps that only connect to MCP servers on the
+        internet can't use it: the helper has to run on the computer where LumaTools is open.</p>
+
+      <h2>2. Link LumaTools</h2>
+      <ol>
+        <li>Open <a href="../">LumaTools</a> in Chrome.</li>
+        <li>Click <b>MCP Off</b> in the top bar so it reads <b>MCP On</b>. It turns green when your AI app's helper connects,
+          and stays on next time. If the browser asks whether LumaTools may connect to devices on your network, allow it:
+          that's the helper on your own computer.</li>
+      </ol>
+
+      <h2>3. Ask for a beat</h2>
+      <p>In your AI app, just ask: "an electro beat at 120 with a tom fill", "a Miami freestyle chain", "make the kick dirtier",
+        "find a CC0 cowbell on Freesound". You don't need to name the helper or its tools.</p>
+
+      <h2>Samples</h2>
+      <h3>Your own sample folders</h3>
+      <p>With the extension, pick them in its <b>Sample folders</b> setting. With npm, list them in
+        <code>~/.config/luma-beats/sample_folders.json</code> (or add <code>--folders &lt;folder&gt;</code> after the command):</p>
+      <pre><code>[ { "label": "My Drums", "path": "~/Music/Samples/Drums" } ]</code></pre>
+      <p>Only files inside these folders can be read.</p>
+      <h3>Free samples from Freesound.org</h3>
+      <ol>
+        <li>Make a free account at <a href="https://freesound.org">freesound.org</a>.</li>
+        <li>Get a key at <a href="https://freesound.org/apiv2/apply">freesound.org/apiv2/apply</a> (any name, e.g. "LumaTools").</li>
+        <li>Extension: paste it in the <b>Freesound API key</b> setting. npm: save just the key in
+          <code>~/.config/luma-beats/freesound_api_key</code>. Don't paste the key into a chat.</li>
+      </ol>
+      <p>Searches use public-domain (CC0) sounds unless you ask for others. Credits for downloaded sounds go into a
+        <code>CREDITS.txt</code> in bank zips.</p>
+
+      <h2>Safety</h2>
+      <ul>
+        <li>The helper only listens on your own computer, and only LumaTools pages (luma.tools, or a copy on this computer)
+          can link to it. One LumaTools tab is linked at a time.</li>
+        <li>New patterns go into empty slots unless you ask Claude to replace one. Patterns are sent to your Luma-1 only
+          when you ask.</li>
+        <li>Opening LumaTools straight from a file (<code>file://</code>) isn't linked by default; use luma.tools or a local
+          web server. (The extension has a setting for it, and the npm helper takes <code>--allow-file-pages</code>.)</li>
+      </ul>
+      <hr>
+      <p class="muted"><a href="../">Back to LumaTools</a> · <a href="../policy.html">Privacy Policy</a></p>
+    </div>
+  </body>
+</html>

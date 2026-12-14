@@ -1,0 +1,1050 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luma-mu MIDI Editor</title>
+<style>
+  :root {
+    --bg: rgb(33, 33, 33);
+    --panel: rgb(41, 41, 41);
+    --panel-2: rgb(52, 52, 52);
+    --line: rgb(70, 70, 70);
+    --text: rgb(214, 214, 214);
+    --muted: rgb(150, 150, 150);
+    --accent: rgb(46, 155, 214);
+    --accent-dim: rgba(46, 155, 214, 0.25);
+    --warn: rgb(230, 160, 60);
+    --bad: rgb(220, 80, 70);
+    --ok: rgb(90, 190, 110);
+    --key-white: rgb(225, 225, 225);
+    --key-black: rgb(20, 20, 20);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  header {
+    display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center;
+    padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel);
+    position: sticky; top: 0; z-index: 2;
+  }
+  h1 { font-size: 17px; font-weight: 600; margin: 0; margin-right: auto; }
+  h2 { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; font-weight: 600; }
+  label.inline { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+  select, button, input[type=text] {
+    font: inherit; color: var(--text); background: var(--panel-2);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px;
+  }
+  select { max-width: 220px; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
+  .dot.on { background: var(--ok); }
+  .dot.flash { background: var(--accent); }
+  #status { color: var(--muted); font-size: 13px; flex-basis: 100%; min-height: 18px; }
+  #status.error { color: var(--warn); }
+  .cpu { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+  .cpu .meter { width: 80px; height: 8px; border-radius: 4px; background: var(--panel-2); border: 1px solid var(--line); overflow: hidden; }
+  .cpu .meter span { display: block; height: 100%; width: 0; background: var(--ok); transition: width .2s; }
+  .cpu .meter.warn span { background: var(--warn); }
+  .cpu .meter.over span { background: var(--bad); }
+  .cpu output { font-variant-numeric: tabular-nums; color: var(--text); font-size: 13px; }
+  .cpu output .drops { color: var(--bad); font-weight: 600; }
+  main { padding: 20px; max-width: 1280px; margin: 0 auto; display: grid; gap: 18px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tabs button { padding: 9px 16px; font-weight: 600; }
+  .tabs button small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .tabs button[aria-selected=true] { background: var(--accent-dim); border-color: var(--accent); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .stack { display: grid; gap: 18px; }
+
+  /* Channel chips (sample slots, drum channels) */
+  .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+  .chips button { padding: 8px 8px; text-align: left; min-width: 0; }
+  .chips button .ch { color: var(--muted); font-size: 11px; display: flex; justify-content: space-between; gap: 6px; }
+  .chips button .ch .link { color: var(--accent); }
+  .chips button .nm { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chips button.active { background: var(--accent-dim); border-color: var(--accent); }
+
+  /* Sound bar: name, preset menu, library actions */
+  .soundbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .soundbar .current { min-width: 0; margin-right: auto; }
+  .soundbar .current small { color: var(--muted); display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+  .soundbar .current b { font-size: 18px; font-weight: 600; white-space: nowrap; }
+  .soundbar .current .origin { color: var(--muted); font-size: 12px; margin-left: 8px; }
+  .soundbar select { max-width: 260px; }
+  .linked { color: var(--accent); font-size: 13px; }
+  .savebox { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .savebox label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+  .savebox input[type=text] { width: 170px; }
+  .savebox .hint { color: var(--muted); font-size: 12.5px; flex-basis: 100%; }
+  .savebox .hint.warn { color: var(--warn); }
+
+  .panel-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 22px; }
+  .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 18px; }
+  .param { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; margin-bottom: 12px; }
+  .param:last-child { margin-bottom: 0; }
+  .param .name { display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; overflow: hidden; }
+  .param .badge {
+    font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff; background: var(--accent);
+    border-radius: 4px; padding: 4px 6px; min-width: 22px; text-align: center;
+  }
+  .param .cc { color: var(--muted); font-size: 11px; }
+  .param .shared { color: var(--muted); font-size: 11px; font-style: italic; }
+  .param .value { font-variant-numeric: tabular-nums; font-size: 13px; text-align: right; min-width: 70px; }
+  .param input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--accent); margin: 0; }
+  .panel-grid .param { margin: 0; }
+  .panel-grid .param .name { font-size: 15px; }
+  .seg { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+  .seg button { padding: 4px 9px; font-size: 13px; }
+  .seg button.active { background: var(--accent-dim); border-color: var(--accent); }
+  .changed .value, .changed .name > .label { color: var(--warn); }
+
+  .play { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: stretch; }
+  .pad {
+    width: 120px; min-height: 120px; border-radius: 10px; border: 1px solid var(--accent);
+    background: var(--accent-dim); color: var(--text); font-size: 15px; font-weight: 600;
+  }
+  .pad:active, .pad.hit { background: var(--accent); }
+  .play-controls { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-bottom: 10px; color: var(--muted); }
+  .play-controls input[type=range] { width: 120px; accent-color: var(--accent); }
+  .toggle[aria-pressed=true] { background: var(--accent-dim); border-color: var(--accent); }
+  .keys { position: relative; height: 110px; user-select: none; touch-action: none; overflow: hidden; }
+  .key { position: absolute; top: 0; border: 1px solid #000; border-radius: 0 0 5px 5px; }
+  .key.white { background: var(--key-white); height: 110px; z-index: 0; }
+  .key.black { background: var(--key-black); height: 66px; z-index: 1; }
+  .key.down { background: var(--accent) !important; }
+  .key span { position: absolute; bottom: 6px; width: 100%; text-align: center; font-size: 10px; color: #555; pointer-events: none; }
+  .key.root span { color: var(--accent); font-weight: 700; }
+  .note { color: var(--muted); font-size: 12.5px; margin: 10px 0 0; }
+  kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 760px) {
+    header { padding: 12px 16px; position: static; }
+    main { padding: 16px; }
+    .panel-grid { grid-template-columns: 1fr; }
+    .play { grid-template-columns: 1fr; }
+    .pad { width: 100%; min-height: 64px; }
+    .soundbar select { max-width: 100%; }
+  }
+</style>
+<!-- Luma Tools: shown in the Luma-Mu MIDI Editor tab (../../index.html). Copied from Luma_MIDI_firmware/web; keep these lines when updating it -->
+<script src="../js/frame_embed.js"></script>
+<style>.embedded body { background: transparent; } .embedded header { position: static; } .embedded h1 { display: none; } .embedded main { max-width: none; }</style>
+</head>
+<body>
+<header>
+  <h1>Luma-mu MIDI Editor</h1>
+  <label class="inline" title="The Luma-mu's MIDI port: the editor sends to it and reads its replies (settings, preset library, CPU report)"><span class="dot" id="led"></span>Device
+    <select id="device" aria-label="Luma-mu MIDI device"><option value="">No MIDI device</option></select>
+  </label>
+  <button id="readAll" title="Read every channel's settings from the Luma-mu">Read from Luma-mu</button>
+  <button id="sendAll" title="Send every parameter of every channel to the Luma-mu">Send all</button>
+  <button id="save" class="primary" title="CC 119: the Luma-mu keeps its current settings over power-off">Save settings</button>
+  <div class="cpu">
+    <label class="inline" title="Asks the Luma-mu for its CPU load and dropouts twice a second (CC 118 on channel 16). Off: nothing is asked and the Luma-mu sends nothing.">
+      <input type="checkbox" id="cpuOn"> CPU
+    </label>
+    <span class="meter" id="cpuMeter" hidden><span></span></span>
+    <output id="cpuText" aria-live="polite"></output>
+  </div>
+  <span id="status" role="status"></span>
+</header>
+
+<main>
+  <nav class="tabs" role="tablist" aria-label="Sound engine">
+    <button role="tab" id="tab-samples" data-tab="samples">Samples<small>ch 1–8</small></button>
+    <button role="tab" id="tab-bass" data-tab="bass">Bass<small>ch 9</small></button>
+    <button role="tab" id="tab-drums" data-tab="drums">Drums<small>ch 10–16</small></button>
+  </nav>
+
+  <!-- Channels 1..8 -->
+  <section id="view-samples" class="stack" role="tabpanel" aria-labelledby="tab-samples">
+    <div class="card">
+      <div class="card-head">
+        <h2>Slot (MIDI channel = slot + 1)</h2>
+        <button id="resetSlot" title="Program change 0: the slot's factory settings">Reset slot</button>
+      </div>
+      <div class="chips" id="slots"></div>
+    </div>
+    <div class="groups">
+      <div class="card"><h2>Pitch</h2><div data-group="pitch"></div></div>
+      <div class="card"><h2>Playback</h2><div data-group="playback"></div></div>
+      <div class="card"><h2>Envelope</h2><div data-group="envelope"></div></div>
+      <div class="card"><h2>Level and tone</h2><div data-group="level"></div></div>
+    </div>
+  </section>
+
+  <!-- Channel 9 -->
+  <section id="view-bass" class="stack" role="tabpanel" aria-labelledby="tab-bass">
+    <div class="card" data-soundbar></div>
+    <div class="groups">
+      <div class="card"><h2>Oscillator</h2><div data-group="osc"></div></div>
+      <div class="card"><h2>Filter</h2><div data-group="filter"></div></div>
+      <div class="card"><h2>Filter envelope</h2><div data-group="fenv"></div></div>
+      <div class="card"><h2>Amp</h2><div data-group="amp"></div></div>
+      <div class="card"><h2>LFO</h2><div data-group="lfo"></div></div>
+      <div class="card"><h2>Voices</h2><div data-group="voice"></div></div>
+    </div>
+  </section>
+
+  <!-- Channels 10..16 -->
+  <section id="view-drums" class="stack" role="tabpanel" aria-labelledby="tab-drums">
+    <div class="card">
+      <h2>Drum channel</h2>
+      <div class="chips" id="drumChannels"></div>
+    </div>
+    <div class="card" data-soundbar></div>
+    <div class="card">
+      <h2>Front panel: sample knob 0–7 selects, pitch knob sets</h2>
+      <div class="panel-grid" data-group="panel"></div>
+    </div>
+    <div class="groups">
+      <div class="card"><h2>Body</h2><div data-group="body"></div></div>
+      <div class="card"><h2>Metal</h2><div data-group="metal"></div></div>
+      <div class="card"><h2>Noise</h2><div data-group="noise"></div></div>
+      <div class="card"><h2>Effects</h2><div data-group="effects"></div></div>
+      <div class="card"><h2>Output</h2><div data-group="output"></div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 id="playTitle">Play</h2>
+    <div class="play">
+      <button class="pad" id="pad" tabindex="-1">Hit<br><small id="padNote">C4</small></button>
+      <div>
+        <div class="play-controls">
+          <label class="inline">Velocity <input type="range" id="velocity" min="1" max="127" value="110"> <span id="velocityValue">110</span></label>
+          <span><button id="octDown" aria-label="Octave down">−</button> <span id="octave">C3–C5</span> <button id="octUp" aria-label="Octave up">+</button></span>
+          <label class="inline" id="bendBox">Bend <input type="range" id="bend" min="0" max="16383" value="8192" aria-label="Pitch bend (springs back)"></label>
+          <label class="inline" id="modBox">Mod <input type="range" id="mod" min="0" max="127" value="0" aria-label="Mod wheel (vibrato)"></label>
+          <button class="toggle" id="sustain" aria-pressed="false" title="CC 64">Sustain</button>
+        </div>
+        <div class="keys" id="keys"></div>
+        <div class="play-controls" style="margin: 10px 0 0">
+          <span>Computer keys play at any time: <kbd>Z</kbd>…<kbd>M</kbd> and <kbd>Q</kbd>…<kbd>U</kbd> octaves, <kbd>Space</kbd> = pad (not while typing a name)</span>
+        </div>
+      </div>
+    </div>
+    <p class="note">The Luma-mu only reports its settings when asked: <b>Read from Luma-mu</b> shows what it plays now.
+      Choosing a preset puts both in step. <b>Send all</b> pushes the page to the module; <b>Save settings</b> keeps the module's current settings over power-off.
+      Orange = changed from the loaded preset; double-click a slider to return it.</p>
+  </section>
+</main>
+
+<template id="soundbarTemplate">
+  <div class="soundbar">
+    <div class="current"><small>Sound</small><b data-name></b><span class="origin" data-origin></span></div>
+    <label class="inline">Preset
+      <select data-presets aria-label="Load a preset"></select>
+    </label>
+    <button data-refresh title="Read the names of the user library from the Luma-mu">↻ Library</button>
+    <button data-saveopen>Save to library…</button>
+    <button data-link hidden title="CC 3: the Luma-mu's sample and pitch knobs edit this channel">Link front panel</button>
+    <span class="linked" data-linked hidden>● Front panel edits this channel</span>
+  </div>
+  <form class="savebox" data-savebox hidden>
+    <label>Name <input type="text" data-savename maxlength="12" autocomplete="off" spellcheck="false" required></label>
+    <label>User slot <select data-saveslot></select></label>
+    <button class="primary" type="submit" data-savego>Save</button>
+    <button type="button" data-savecancel>Cancel</button>
+    <span class="hint" data-savehint></span>
+  </form>
+</template>
+
+<script src="luma_midi.js"></script>
+<script>
+'use strict';
+const L = window.LumaMidi;
+const STORE_KEY = 'luma-midi-editor-v2';
+const N_SLOTS = 8;
+const BASS_VOLUME = L.BASS_PARAMS.findIndex(p => p.id === 'volume');
+const SAMPLE_ROOT = L.SAMPLE_PARAMS.findIndex(p => p.id === 'root');
+const ECHO = { time: L.DRUM_GLOBALS.findIndex(g => g.id === 'echoTime'), fb: L.DRUM_GLOBALS.findIndex(g => g.id === 'echoFeedback') };
+
+// A sound loaded from a preset remembers where it came from: { bank: 0|1, n } or null.
+// ref = the values it had when loaded (what "changed" is measured against).
+function drumDefault(d) {
+  const n = L.DRUM_CHANNEL_DEFAULTS[d];
+  const raw = L.drumPresetRaw(n);
+  return { raw, ref: raw.slice(), name: L.DRUM_PRESETS[n].name, preset: { bank: 0, n }, volume: 100 };
+}
+const state = {
+  tab: 'drums',
+  slot: 0,
+  drum: 0,                      // drum channel index 0..6 = MIDI 10..16
+  samples: Array.from({ length: N_SLOTS }, () => L.sampleDefaultRaw()),
+  bass: { raw: L.bassPresetRaw(0), ref: L.bassPresetRaw(0), name: L.BASS_PRESETS[0].name, preset: { bank: 0, n: 0 } },
+  drums: Array.from({ length: L.N_DRUM_CH }, (_, d) => drumDefault(d)),
+  echo: [L.drumGlobalDefaultRaw(L.DRUM_GLOBALS[ECHO.time]), L.drumGlobalDefaultRaw(L.DRUM_GLOBALS[ECHO.fb])],
+  panelDrum: 0,
+  library: { bass: new Array(L.LIB_SLOTS).fill(undefined), drum: new Array(L.LIB_SLOTS).fill(undefined) },  // undefined = not read, null = empty
+  octave: { samples: 3, bass: 1, drums: 3 },
+};
+
+// The plugin keeps the state in the DAW project (juce_host.js); the web page in the browser.
+function loadState() {
+  try {
+    const s = JSON.parse((window.LumaHost ? window.LumaHost.state : localStorage.getItem(STORE_KEY)) || 'null');
+    if (!s) return;
+    const ok = s.samples?.length === N_SLOTS && s.samples.every(r => r.length === L.SAMPLE_PARAMS.length) &&
+      s.bass?.raw?.length === L.BASS_PARAMS.length && s.drums?.length === L.N_DRUM_CH &&
+      s.drums.every(d => d.raw?.length === L.DRUM_PARAMS.length) && s.library?.bass?.length === L.LIB_SLOTS;
+    if (ok) Object.assign(state, s);
+    // JSON has no undefined: unread library slots come back as null; keep them unknown
+    for (const k of ['bass', 'drum']) state.library[k] = state.library[k].map((v, i) => (s.libraryRead?.[k]?.[i] ? v : undefined));
+  } catch (e) { /* no storage: factory values */ }
+}
+function saveState() {
+  try {
+    const libraryRead = { bass: state.library.bass.map(v => v !== undefined), drum: state.library.drum.map(v => v !== undefined) };
+    const json = JSON.stringify({ ...state, libraryRead });
+    if (window.LumaHost) window.LumaHost.save(json); else localStorage.setItem(STORE_KEY, json);
+  } catch (e) { /* ignore */ }
+}
+
+// ---- Engines: what is on screen ----
+const drumCh = d => L.CH_DRUM_FIRST + d;
+function engine(tab = state.tab) {
+  if (tab === 'samples') {
+    const raw = state.samples[state.slot];
+    const ref = L.sampleDefaultRaw();
+    return { kind: 'sample', channel: state.slot + 1, sets: [
+      { params: L.SAMPLE_PARAMS, get: i => raw[i], set: (i, v) => { raw[i] = v; }, ref: i => ref[i] }] };
+  }
+  if (tab === 'bass') {
+    const b = state.bass;
+    return { kind: 'bass', channel: L.CH_BASS, lib: 'bass', sound: b, sets: [
+      { params: L.BASS_PARAMS, get: i => b.raw[i], set: (i, v) => { b.raw[i] = v; }, ref: i => (i === BASS_VOLUME ? b.raw[i] : b.ref[i]) }] };
+  }
+  const s = state.drums[state.drum];
+  return { kind: 'drum', channel: drumCh(state.drum), lib: 'drum', sound: s, sets: [
+    { params: L.DRUM_PARAMS, get: i => s.raw[i], set: (i, v) => { s.raw[i] = v; }, ref: i => s.ref[i] },
+    { params: L.DRUM_GLOBALS,
+      get: i => (i === 0 ? s.volume : state.echo[i - 1]),
+      set: (i, v) => { if (i === 0) s.volume = v; else state.echo[i - 1] = v; },
+      ref: i => (i === 0 ? 100 : L.drumGlobalDefaultRaw(L.DRUM_GLOBALS[i])) },
+  ] };
+}
+
+// ---- MIDI ----
+let midi = null, output = null, input = null, ledTimer = 0;
+const led = document.getElementById('led');
+function send(bytes) {
+  if (!output) return;
+  try { output.send(bytes); } catch (e) { setStatus('Send failed: ' + e.message, true); return; }
+  led.classList.add('flash');
+  clearTimeout(ledTimer);
+  ledTimer = setTimeout(() => led.classList.remove('flash'), 80);
+}
+function sendList(list) { list.forEach(send); }
+function setStatus(t, error = false) {
+  const el = document.getElementById('status');
+  el.textContent = t;
+  el.classList.toggle('error', error);
+}
+
+// A device = a MIDI output and the input of the same name (the Luma-mu
+// shows up as both, named "Luma-mu MIDI"). With several devices of the same
+// name, the n-th output goes with the n-th input.
+let devices = [];
+function listDevices() {
+  const outs = midi ? [...midi.outputs.values()] : [], ins = midi ? [...midi.inputs.values()] : [];
+  const used = new Set();
+  return outs.map(o => {
+    const i = ins.find(x => x.name === o.name && !used.has(x.id)) || null;
+    if (i) used.add(i.id);
+    return { id: o.id, name: o.name, output: o, input: i };
+  });
+}
+function refreshPorts() {
+  devices = listDevices();
+  const sel = document.getElementById('device');
+  sel.innerHTML = '';
+  sel.append(new Option(devices.length ? 'No MIDI device' : 'No MIDI devices found', ''));
+  const lumas = devices.filter(d => /luma-mu/i.test(d.name)).length;
+  let k = 0;
+  devices.forEach(d => {
+    const luma = /luma-mu/i.test(d.name);
+    const label = d.name + (luma && lumas > 1 ? ` (${++k})` : '') + (d.input ? '' : ' (no replies)');
+    sel.append(new Option(label, d.id));
+  });
+  // Keep the chosen device while it is connected (in the plugin, at first the
+  // one the project used), else take the first Luma-mu. In the plugin
+  // "Luma-mu via DAW track" comes last, so a connected Luma-mu port wins.
+  const wanted = output ? output.id : (window.LumaHost ? window.LumaHost.selected : '');
+  const keep = wanted && devices.find(d => d.id === wanted);
+  selectDevice(keep || devices.find(d => /luma-mu/i.test(d.name)) || null);
+  if (!output) setStatus(devices.length ? 'No Luma-mu found: choose the device.' : 'No MIDI devices found: connect the Luma-mu.', true);
+}
+function selectDevice(dev) {
+  output = dev ? dev.output : null;
+  setInput(dev ? dev.input : null);
+  document.getElementById('device').value = dev ? dev.id : '';
+  led.classList.toggle('on', !!output);
+  updateConnectionUi();
+}
+function setInput(port) {
+  if (input) input.onmidimessage = null;
+  input = port;
+  if (input) input.onmidimessage = e => parseReply(e.data);
+  updateConnectionUi();
+}
+function updateConnectionUi() {
+  const canRead = !!(output && input);
+  document.getElementById('readAll').disabled = !canRead;
+  document.querySelectorAll('[data-refresh]').forEach(b => { b.disabled = !canRead; });
+}
+async function initMidi() {
+  if (!navigator.requestMIDIAccess) { setStatus('Web MIDI needs Chrome or Edge.', true); return; }
+  try {
+    midi = await navigator.requestMIDIAccess({ sysex: false });
+    midi.onstatechange = refreshPorts;
+    refreshPorts();
+  } catch (e) { setStatus('MIDI access was refused: allow MIDI for this page in the browser.', true); }
+}
+
+// ---- Replies from the Luma-mu ----
+const waiters = [];   // { match(ev), resolve }
+function waitFor(match, ms) {
+  return new Promise(resolve => {
+    const w = { match, resolve };
+    waiters.push(w);
+    setTimeout(() => { const i = waiters.indexOf(w); if (i >= 0) { waiters.splice(i, 1); resolve(null); } }, ms);
+  });
+}
+const parseReply = L.ReplyParser(ev => {
+  if (ev.type === 'cpu') onCpuReply(ev);
+  else if (ev.type === 'library') onLibraryReply(ev);
+  else if (ev.type === 'param') onParamReply(ev);
+  else if (ev.type === 'dumpEnd') onDumpEnd(ev);
+  for (let i = waiters.length - 1; i >= 0; i--) if (waiters[i].match(ev)) { waiters[i].resolve(ev); waiters.splice(i, 1); }
+});
+
+function soundOf(ch) {
+  if (ch === L.CH_BASS) return state.bass;
+  if (L.isDrumChannel(ch)) return state.drums[ch - L.CH_DRUM_FIRST];
+  return null;
+}
+// One parameter of a dump: the same CC numbers the page sends
+function onParamReply({ channel: ch, cc, value }) {
+  if (ch <= N_SLOTS) {
+    const i = L.SAMPLE_PARAMS.findIndex(p => p.cc === cc);
+    if (i >= 0) state.samples[ch - 1][i] = value;
+  } else if (ch === L.CH_BASS) {
+    const i = L.BASS_PARAMS.findIndex(p => p.cc === cc);
+    if (i >= 0) state.bass.raw[i] = value;
+  } else if (L.isDrumChannel(ch)) {
+    const d = ch - L.CH_DRUM_FIRST, s = state.drums[d];
+    const i = L.DRUM_PARAMS.findIndex(p => p.cc === cc);
+    if (i >= 0) s.raw[i] = value;
+    else if (cc === 7) s.volume = value;
+    else if (cc === L.DRUM_GLOBALS[ECHO.time].cc) state.echo[0] = value;
+    else if (cc === L.DRUM_GLOBALS[ECHO.fb].cc) state.echo[1] = value;
+    else if (cc === L.PROTO.panelLink && value >= 64) state.panelDrum = d;
+  }
+  scheduleRefresh();  // CCs from the DAW (automation) move the controls too
+}
+function onDumpEnd({ channel: ch, name }) {
+  const s = soundOf(ch);
+  if (s) {
+    s.name = name;
+    s.ref = s.raw.slice();       // what the Luma-mu plays now is the reference
+  }
+  scheduleRender();
+}
+function onLibraryReply({ channel: ch, slot, used, name }) {
+  const lib = ch === L.CH_BASS ? 'bass' : L.isDrumChannel(ch) ? 'drum' : null;
+  if (!lib) return;
+  state.library[lib][slot] = used ? name : null;
+  scheduleRender();
+}
+// Values only: updates the controls in place (a slider being dragged stays put)
+let refreshPending = false;
+function scheduleRefresh() {
+  if (refreshPending) return;
+  refreshPending = true;
+  requestAnimationFrame(() => { refreshPending = false; controlUpdaters.forEach(u => u()); updateOrigin(); saveState(); });
+}
+let renderPending = false;
+function scheduleRender() {
+  if (renderPending) return;
+  renderPending = true;
+  requestAnimationFrame(() => { renderPending = false; renderAll(); saveState(); });
+}
+
+// Reads the channels' current settings: a dump request per channel, one at a time
+async function readChannels(channels) {
+  if (!output || !input) { setStatus('Reading needs the Luma-mu device (its replies come back on the same port).', true); return false; }
+  let ok = 0;
+  for (const ch of channels) {
+    send(L.msg.dump(ch));
+    if (await waitFor(ev => ev.type === 'dumpEnd' && ev.channel === ch, 800)) ok++;
+  }
+  if (ok < channels.length) setStatus(`No reply from ${channels.length - ok} channel(s): is this the Luma-mu, with the current firmware?`, true);
+  return ok === channels.length;
+}
+async function readAll() {
+  setStatus('Reading the Luma-mu…');
+  const all = Array.from({ length: 16 }, (_, i) => i + 1);
+  if (await readChannels(all)) setStatus('Read every channel from the Luma-mu.');
+  renderAll();
+}
+// Library names, 16 queries in flight at a time
+async function refreshLibrary(lib) {
+  if (!output || !input) { setStatus('Reading the library needs the Luma-mu device.', true); return; }
+  const ch = lib === 'bass' ? L.CH_BASS : L.CH_DRUM_FIRST;
+  setStatus(`Reading the ${lib} library…`);
+  let missing = 0;
+  for (let first = 0; first < L.LIB_SLOTS; first += 16) {
+    const waits = [];
+    for (let slot = first; slot < first + 16; slot++) {
+      waits.push(waitFor(ev => ev.type === 'library' && ev.channel === ch && ev.slot === slot, 1500));
+      send(L.msg.libQuery(ch, slot));
+    }
+    missing += (await Promise.all(waits)).filter(r => !r).length;
+    if (missing) break;
+  }
+  const used = state.library[lib].filter(v => v).length;
+  setStatus(missing ? 'The library could not be read: no reply from the Luma-mu.' : `${lib === 'bass' ? 'Bass' : 'Drum'} library: ${used} of ${L.LIB_SLOTS} slots used.`, !!missing);
+  renderAll();
+  saveState();
+}
+
+// ---- Parameter controls ----
+const ORDER = ['attack', 'decay', 'sustain', 'release', 'fa', 'fd', 'fs', 'fr'];   // envelopes read A, D, S, R
+const ENVELOPE_GROUPS = ['amp', 'fenv', 'envelope'];
+function rank(p, i) { const k = ENVELOPE_GROUPS.includes(p.group) ? ORDER.indexOf(p.id) : -1; return k < 0 ? i : -100 + k; }
+
+function makeControl(p, set, index, channel, parent) {
+  const row = document.createElement('div');
+  row.className = 'param';
+  const nameEl = document.createElement('span');
+  nameEl.className = 'name';
+  if (p.panel !== undefined) nameEl.insertAdjacentHTML('beforeend', `<span class="badge" title="Sample knob position">${p.panel}</span>`);
+  const label = document.createElement('span');
+  label.className = 'label';
+  label.textContent = p.name;
+  nameEl.append(label);
+  nameEl.insertAdjacentHTML('beforeend', `<span class="cc">CC ${p.cc}</span>` + (p.shared ? '<span class="shared">all drum ch</span>' : ''));
+  const valueEl = document.createElement('span');
+  valueEl.className = 'value';
+  row.append(nameEl, valueEl);
+  let update;
+  const setRaw = (v) => {
+    v = Math.max(0, Math.min(127, v | 0));
+    if (set.get(index) === v) return;
+    set.set(index, v);
+    send(L.msg.cc(channel, p.cc, v));
+    update();
+    updateOrigin();
+    saveState();
+  };
+  if (p.curve === 'enum') {
+    valueEl.remove();
+    const seg = document.createElement('div');
+    seg.className = 'seg';
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', p.name);
+    // Buttons in p.order when given (display order), each sending its own value
+    const order = p.order || p.choices.map((_, i) => i);
+    order.forEach(i => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = p.choices[i];
+      b.dataset.value = i;
+      b.addEventListener('click', () => setRaw(L.paramRaw(p, i)));
+      seg.appendChild(b);
+    });
+    row.appendChild(seg);
+    update = () => {
+      const v = L.paramValue(p, set.get(index));
+      [...seg.children].forEach(b => { const on = +b.dataset.value === v; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on); });
+      row.classList.toggle('changed', v !== L.paramValue(p, set.ref(index)));
+    };
+  } else {
+    const slider = document.createElement('input');
+    slider.type = 'range'; slider.min = 0; slider.max = 127; slider.step = 1;
+    slider.setAttribute('aria-label', `${p.name} (CC ${p.cc})`);
+    slider.addEventListener('input', () => setRaw(+slider.value));
+    slider.addEventListener('dblclick', () => setRaw(set.ref(index)));
+    row.appendChild(slider);
+    update = () => {
+      const r = set.get(index);
+      slider.value = r;
+      valueEl.textContent = L.formatValue(p, r);
+      slider.setAttribute('aria-valuetext', valueEl.textContent);
+      row.classList.toggle('changed', r !== set.ref(index));
+      if (p.id === 'root' && set.params === L.SAMPLE_PARAMS) updatePlay();   // the pad plays the root key
+    };
+  }
+  parent.appendChild(row);
+  update();
+  controlUpdaters.push(update);
+}
+
+let controlUpdaters = [];
+function renderParams() {
+  const view = document.getElementById('view-' + state.tab);
+  view.querySelectorAll('[data-group]').forEach(g => { g.innerHTML = ''; });
+  controlUpdaters = [];
+  const e = engine();
+  e.sets.forEach(set => set.params
+    .map((p, i) => ({ p, i }))
+    .sort((a, b) => rank(a.p, a.i) - rank(b.p, b.i))
+    .forEach(({ p, i }) => makeControl(p, set, i, e.channel, view.querySelector(`[data-group="${p.group}"]`))));
+}
+
+// ---- Channel chips ----
+function renderChips() {
+  const slots = document.getElementById('slots');
+  slots.innerHTML = '';
+  for (let n = 0; n < N_SLOTS; n++) slots.append(chip(`ch ${n + 1}`, '', `Slot ${n}`, n === state.slot, () => pickSlot(n)));
+  const drums = document.getElementById('drumChannels');
+  drums.innerHTML = '';
+  for (let d = 0; d < L.N_DRUM_CH; d++)
+    drums.append(chip(`ch ${drumCh(d)}`, d === state.panelDrum ? '● panel' : '', state.drums[d].name || '(no name)', d === state.drum, () => pickDrum(d)));
+}
+function chip(top, mark, name, active, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = active ? 'active' : '';
+  b.setAttribute('aria-pressed', active);
+  const t = document.createElement('span');
+  t.className = 'ch';
+  t.textContent = top;
+  if (mark) { const m = document.createElement('span'); m.className = 'link'; m.textContent = mark; t.append(m); }
+  const n = document.createElement('span');
+  n.className = 'nm';
+  n.textContent = name;
+  b.append(t, n);
+  b.addEventListener('click', onClick);
+  return b;
+}
+function pickSlot(n) { releaseAll(); state.slot = n; renderAll(); saveState(); }
+function pickDrum(d) { releaseAll(); state.drum = d; closeSaveBox(); renderAll(); saveState(); }
+function resetSlot() {
+  state.samples[state.slot] = L.sampleDefaultRaw();
+  send(L.msg.program(state.slot + 1, 0));   // the module resets the same values
+  renderAll();
+  saveState();
+}
+
+// ---- Sound bar: preset menu and library ----
+function libSlotLabel(n, name) { return `User ${n} · ${name}`; }
+function renderSoundbar() {
+  const e = engine();
+  const host = document.querySelector(`#view-${state.tab} [data-soundbar]`);
+  if (!host) return;
+  if (!host.firstChild) host.append(document.getElementById('soundbarTemplate').content.cloneNode(true)), wireSoundbar(host);
+  const s = e.sound, lib = state.library[e.lib];
+  host.querySelector('[data-name]').textContent = s.name || '(no name)';
+  const changed = updateOrigin();
+
+  const sel = host.querySelector('[data-presets]');
+  sel.innerHTML = '';
+  sel.append(new Option(changed ? '— choose a preset —' : '— loaded —', ''));
+  const factory = document.createElement('optgroup');
+  factory.label = 'Factory';
+  (e.kind === 'bass' ? L.BASS_PRESETS : L.DRUM_PRESETS).forEach((p, n) => factory.append(new Option(`${n} · ${p.name}`, `0:${n}`)));
+  const user = document.createElement('optgroup');
+  const known = lib.some(v => v !== undefined);
+  user.label = known ? 'User library' : 'User library (not read yet: ↻ Library)';
+  lib.forEach((name, n) => { if (name) user.append(new Option(libSlotLabel(n, name), `1:${n}`)); });
+  if (known && !lib.some(v => v)) { const o = new Option('(empty)', ''); o.disabled = true; user.append(o); }
+  sel.append(factory, user);
+  sel.value = '';
+
+  const linkBtn = host.querySelector('[data-link]'), linked = host.querySelector('[data-linked]');
+  linkBtn.hidden = e.kind !== 'drum' || state.panelDrum === state.drum;
+  linked.hidden = e.kind !== 'drum' || state.panelDrum !== state.drum;
+  updateConnectionUi();
+}
+// "factory 2", "user 7 · edited": where the sound came from, and whether it was changed since
+function updateOrigin() {
+  const e = engine();
+  const el = document.querySelector(`#view-${state.tab} [data-origin]`);
+  if (!el || !e.sound) return false;
+  const s = e.sound;
+  const origin = !s.preset ? 'read from the Luma-mu' : s.preset.bank === 0 ? `factory ${s.preset.n}` : `user ${s.preset.n}`;
+  const changed = s.raw.some((v, i) => v !== s.ref[i] && !(e.kind === 'bass' && i === BASS_VOLUME));
+  el.textContent = origin + (changed ? ' · edited' : '');
+  return changed;
+}
+
+function wireSoundbar(host) {
+  host.querySelector('[data-presets]').addEventListener('change', ev => {
+    const v = ev.target.value;
+    ev.target.blur();                // a focused menu would take the computer keys
+    if (!v) return;
+    const [bank, n] = v.split(':').map(Number);
+    loadPreset(bank, n);
+  });
+  host.querySelector('[data-refresh]').addEventListener('click', () => refreshLibrary(engine().lib));
+  host.querySelector('[data-saveopen]').addEventListener('click', () => openSaveBox(host));
+  host.querySelector('[data-savecancel]').addEventListener('click', closeSaveBox);
+  host.querySelector('[data-saveslot]').addEventListener('change', () => updateSaveHint(host));
+  host.querySelector('[data-savename]').addEventListener('input', () => updateSaveHint(host));
+  host.querySelector('[data-savebox]').addEventListener('submit', ev => { ev.preventDefault(); savePreset(host); });
+  host.querySelector('[data-link]').addEventListener('click', () => {
+    send(L.msg.panelLink(drumCh(state.drum)));
+    state.panelDrum = state.drum;
+    renderAll();
+    saveState();
+  });
+}
+async function loadPreset(bank, n) {
+  const e = engine(), s = e.sound;
+  if (bank === 0) {
+    sendList(L.msg.loadFactory(e.channel, n));
+    if (e.kind === 'bass') {
+      const volume = s.raw[BASS_VOLUME];
+      s.raw = L.bassPresetRaw(n);
+      s.raw[BASS_VOLUME] = volume;   // program change keeps the volume
+      s.name = L.BASS_PRESETS[n].name;
+    } else {
+      s.raw = L.drumPresetRaw(n);    // channel volume and echo are kept
+      s.name = L.DRUM_PRESETS[n].name;
+    }
+    s.ref = s.raw.slice();
+    s.preset = { bank, n };
+    renderAll();
+    saveState();
+    return;
+  }
+  sendList(L.msg.loadUser(e.channel, n));
+  s.preset = { bank, n };
+  // The page does not hold user presets: read what the Luma-mu loaded
+  if (input && await readChannels([e.channel])) {
+    s.preset = { bank, n };
+    setStatus(`Loaded user ${n} “${s.name}” on channel ${e.channel}.`);
+  } else {
+    s.name = state.library[e.lib][n] || s.name;
+    setStatus(`Loaded user ${n} on channel ${e.channel}. Without replies from the device the sliders cannot show it.`, true);
+  }
+  renderAll();
+  saveState();
+}
+
+function closeSaveBox() {
+  // A name field that keeps the focus while hidden would keep the computer keys from playing
+  if (document.activeElement && document.activeElement.closest('[data-savebox]')) document.activeElement.blur();
+  document.querySelectorAll('[data-savebox]').forEach(f => { f.hidden = true; });
+}
+function openSaveBox(host) {
+  const e = engine(), box = host.querySelector('[data-savebox]');
+  const slotSel = host.querySelector('[data-saveslot]');
+  slotSel.innerHTML = '';
+  const lib = state.library[e.lib];
+  const firstEmpty = lib.findIndex(v => v === null);
+  for (let n = 0; n < L.LIB_SLOTS; n++)
+    slotSel.append(new Option(lib[n] ? libSlotLabel(n, lib[n]) : `User ${n} · ${lib[n] === null ? '(empty)' : '?'}`, n));
+  slotSel.value = s_preferredSlot(e, firstEmpty);
+  host.querySelector('[data-savename]').value = L.cleanName(e.sound.name);
+  box.hidden = false;
+  updateSaveHint(host);
+  host.querySelector('[data-savename]').focus();
+}
+function s_preferredSlot(e, firstEmpty) {
+  const p = e.sound.preset;
+  if (p && p.bank === 1) return p.n;          // overwrite the preset it came from
+  return firstEmpty >= 0 ? firstEmpty : 0;
+}
+function updateSaveHint(host) {
+  const e = engine(), n = +host.querySelector('[data-saveslot]').value, cur = state.library[e.lib][n];
+  const hint = host.querySelector('[data-savehint]'), go = host.querySelector('[data-savego]');
+  const name = L.cleanName(host.querySelector('[data-savename]').value);
+  go.textContent = cur ? 'Overwrite' : 'Save';
+  hint.classList.toggle('warn', !!cur);
+  hint.textContent = cur ? `User ${n} holds “${cur}”: it will be replaced.`
+    : cur === undefined ? 'The library has not been read: this slot may hold a preset (↻ Library).'
+    : `Program change ${n} with bank 1 (CC 0 = 1) loads it on any ${e.kind === 'bass' ? 'bass' : 'drum'} channel.`;
+  go.disabled = !name || !output;
+}
+async function savePreset(host) {
+  const e = engine(), n = +host.querySelector('[data-saveslot]').value;
+  const name = L.cleanName(host.querySelector('[data-savename]').value);
+  if (!name) return;
+  const reply = input ? waitFor(ev => ev.type === 'library' && ev.channel === e.channel && ev.slot === n, 2000) : null;
+  sendList(L.msg.store(e.channel, n, name));
+  e.sound.name = name;
+  const ev = reply && await reply;
+  if (ev && ev.used && ev.name === name) {
+    setStatus(`Saved “${name}” to user ${n}.`);
+  } else if (reply) {
+    setStatus(`No confirmation for user ${n}: check the device, then ↻ Library.`, true);
+  } else {
+    state.library[e.lib][n] = name;   // no input: assume it worked
+    setStatus(`Saved “${name}” to user ${n} (not confirmed: the device sends no replies).`);
+  }
+  e.sound.preset = { bank: 1, n };
+  e.sound.ref = e.sound.raw.slice();
+  closeSaveBox();
+  renderAll();
+  saveState();
+}
+
+function sendAll() {
+  for (let s = 0; s < N_SLOTS; s++)
+    state.samples[s].forEach((v, i) => send(L.msg.cc(s + 1, L.SAMPLE_PARAMS[i].cc, v)));
+  state.bass.raw.forEach((v, i) => send(L.msg.cc(L.CH_BASS, L.BASS_PARAMS[i].cc, v)));
+  sendList(L.msg.setName(L.CH_BASS, state.bass.name));
+  state.drums.forEach((s, d) => {
+    const ch = drumCh(d);
+    s.raw.forEach((v, i) => send(L.msg.cc(ch, L.DRUM_PARAMS[i].cc, v)));
+    send(L.msg.cc(ch, 7, s.volume));
+    sendList(L.msg.setName(ch, s.name));
+  });
+  send(L.msg.cc(L.CH_DRUM_FIRST, L.DRUM_GLOBALS[ECHO.time].cc, state.echo[0]));
+  send(L.msg.cc(L.CH_DRUM_FIRST, L.DRUM_GLOBALS[ECHO.fb].cc, state.echo[1]));
+  send(L.msg.panelLink(drumCh(state.panelDrum)));
+  setStatus(output ? 'Sent every channel' : 'No device', !output);
+}
+
+// ---- CPU monitor ----
+// Polls only while the checkbox is on and the page is visible: the Luma-mu
+// answers each request once and sends nothing otherwise.
+const CPU_POLL_MS = 500, CPU_TIMEOUT_MS = 1600;
+let cpuTimer = 0, cpuStarted = 0, cpuLastReply = 0, cpuDrops = 0;
+function cpuPoll() {
+  if (document.hidden) return;
+  if (!output) { showCpu('no device'); return; }
+  if (!input) { showCpu('the device sends no replies'); return; }
+  send(L.msg.cpuRequest());
+  if (performance.now() - Math.max(cpuLastReply, cpuStarted) > CPU_TIMEOUT_MS) showCpu('no reply (firmware too old?)');
+}
+function onCpuReply({ peak, average, dropouts }) {
+  if (!document.getElementById('cpuOn').checked) return;
+  cpuLastReply = performance.now();
+  cpuDrops += dropouts;
+  const meter = document.getElementById('cpuMeter');
+  meter.hidden = false;
+  meter.firstChild.style.width = Math.min(100, peak) + '%';
+  meter.classList.toggle('warn', peak >= 70 && peak < 90);
+  meter.classList.toggle('over', peak >= 90);
+  const fmt = v => (v >= 127 ? '≥127' : v) + ' %';
+  const text = document.getElementById('cpuText');
+  text.textContent = `peak ${fmt(peak)} · avg ${fmt(average)} · `;
+  const d = document.createElement('span');
+  d.className = cpuDrops ? 'drops' : '';
+  d.textContent = `${cpuDrops} dropout${cpuDrops === 1 ? '' : 's'}`;
+  d.title = 'Audio blocks that were not ready in time, since the CPU box was ticked';
+  text.append(d);
+}
+function showCpu(text) {
+  document.getElementById('cpuMeter').hidden = true;
+  document.getElementById('cpuText').textContent = text;
+}
+function setCpuMonitor(on) {
+  clearInterval(cpuTimer);
+  cpuTimer = 0;
+  cpuLastReply = 0;
+  cpuDrops = 0;
+  if (!on) { showCpu(''); return; }
+  showCpu('waiting…');
+  cpuStarted = performance.now();
+  cpuPoll();
+  cpuTimer = setInterval(cpuPoll, CPU_POLL_MS);
+}
+
+// ---- Tabs ----
+const TABS = ['samples', 'bass', 'drums'];
+function showTab(tab) {
+  releaseAll();
+  closeSaveBox();
+  state.tab = tab;
+  document.querySelectorAll('.tabs [role=tab]').forEach(b => {
+    const on = b.dataset.tab === tab;
+    b.setAttribute('aria-selected', on);
+    b.tabIndex = on ? 0 : -1;
+  });
+  TABS.forEach(t => { document.getElementById('view-' + t).hidden = t !== tab; });
+  renderAll();
+  saveState();
+}
+function renderAll() {
+  renderChips();
+  renderSoundbar();
+  renderParams();
+  updatePlay();
+}
+
+// ---- Playing ----
+const held = new Map();   // source -> { note, channel }
+const velocityEl = document.getElementById('velocity');
+function padNote() {
+  if (state.tab === 'samples') return state.samples[state.slot][SAMPLE_ROOT];
+  if (state.tab === 'bass') return 36;
+  return L.DRUM_ROOT_KEY;
+}
+function keyEl(note) { return document.querySelector(`.key[data-note="${note}"]`); }
+function noteOn(note, source) {
+  if (held.has(source)) return;
+  const channel = engine().channel;
+  held.set(source, { note, channel });
+  send(L.msg.noteOn(channel, note, +velocityEl.value));
+  const k = keyEl(note);
+  if (k) k.classList.add('down');
+}
+function noteOff(source) {
+  const h = held.get(source);
+  if (!h) return;
+  held.delete(source);
+  send(L.msg.noteOff(h.channel, h.note));
+  if (![...held.values()].some(x => x.note === h.note)) {
+    const k = keyEl(h.note);
+    if (k) k.classList.remove('down');
+  }
+}
+function releaseAll() { [...held.keys()].forEach(noteOff); }
+function capture(el, e) { try { el.setPointerCapture(e.pointerId); } catch (_) { /* not an active pointer */ } }
+
+const BLACK = [1, 3, 6, 8, 10];
+function buildKeys() {
+  const box = document.getElementById('keys');
+  box.innerHTML = '';
+  const oct = state.octave[state.tab];
+  const first = 12 * (oct + 1), last = first + 24;
+  const whites = [];
+  for (let n = first; n <= last; n++) if (!BLACK.includes(n % 12)) whites.push(n);
+  const w = 100 / whites.length, root = padNote();
+  for (let n = first; n <= last; n++) {
+    const k = document.createElement('div');
+    const black = BLACK.includes(n % 12);
+    k.className = 'key ' + (black ? 'black' : 'white') + (n === root ? ' root' : '');
+    k.dataset.note = n;
+    if (black) {
+      k.style.left = `calc(${(whites.indexOf(n - 1) + 1) * w}% - ${w * 0.3}%)`;
+      k.style.width = `${w * 0.6}%`;
+    } else {
+      k.style.left = `${whites.indexOf(n) * w}%`;
+      k.style.width = `${w}%`;
+      if (n % 12 === 0 || n === root) k.innerHTML = `<span>${L.noteName(n)}</span>`;
+    }
+    k.addEventListener('pointerdown', e => { e.preventDefault(); noteOn(n, 'p' + e.pointerId); capture(k, e); });
+    k.addEventListener('pointerup', e => noteOff('p' + e.pointerId));
+    k.addEventListener('pointercancel', e => noteOff('p' + e.pointerId));
+    box.appendChild(k);
+  }
+  document.getElementById('octave').textContent = `C${oct}–C${oct + 2}`;
+}
+
+function updatePlay() {
+  const ch = engine().channel;
+  const label = state.tab === 'samples' ? `Slot ${state.slot}` : state.tab === 'bass' ? 'Bass' : `Drums, ${state.drums[state.drum].name || 'channel ' + ch}`;
+  document.getElementById('playTitle').textContent = `Play: ${label}, MIDI channel ${ch}`;
+  document.getElementById('padNote').textContent = L.noteName(padNote());
+  document.getElementById('bendBox').hidden = state.tab === 'drums';     // the drum synth ignores pitch bend
+  document.getElementById('modBox').hidden = state.tab !== 'bass';       // mod wheel = bass vibrato
+  document.getElementById('sustain').hidden = state.tab !== 'bass';
+  buildKeys();
+}
+
+// Computer keyboard. It plays wherever the focus is (a slider, a button, a
+// menu), except while typing a name. Handled in the capture phase and
+// cancelled, so a focused control never also reacts to a played key (a menu
+// jumping to an item, a button pressed by the space bar, the page scrolling).
+const KEYMAP = { z: 0, s: 1, x: 2, d: 3, c: 4, v: 5, g: 6, b: 7, h: 8, n: 9, j: 10, m: 11, ',': 12,
+                 q: 12, 2: 13, w: 14, 3: 15, e: 16, r: 17, 5: 18, t: 19, 6: 20, y: 21, 7: 22, u: 23, i: 24 };
+function typingText(e) {
+  const t = e.target;
+  return t instanceof Element && (t.matches('input[type=text], textarea') || t.isContentEditable);
+}
+window.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || typingText(e)) return;
+  const key = e.key.toLowerCase();
+  if (e.key === ' ') {
+    e.preventDefault();
+    if (!e.repeat) { noteOn(padNote(), 'k '); document.getElementById('pad').classList.add('hit'); }
+    return;
+  }
+  const off = KEYMAP[key];
+  if (off === undefined) return;
+  e.preventDefault();
+  if (!e.repeat) noteOn(12 * (state.octave[state.tab] + 1) + off, 'k' + key);
+}, true);
+window.addEventListener('keyup', e => {
+  if (e.key === ' ') {
+    e.preventDefault();
+    noteOff('k ');
+    document.getElementById('pad').classList.remove('hit');
+    return;
+  }
+  noteOff('k' + e.key.toLowerCase());
+}, true);
+window.addEventListener('blur', releaseAll);
+
+// ---- Wiring ----
+function init() {
+  loadState();
+  // The plugin reports when it cannot open a port (on Windows often held by another program)
+  window.addEventListener('lumahoststatus', e => { if (e.detail && e.detail.error) setStatus(e.detail.error, true); });
+  document.querySelectorAll('.tabs [role=tab]').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+  document.querySelector('.tabs').addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const next = TABS[(TABS.indexOf(state.tab) + (e.key === 'ArrowRight' ? 1 : 2)) % 3];
+    showTab(next);
+    document.getElementById('tab-' + next).focus();
+  });
+  document.getElementById('resetSlot').addEventListener('click', resetSlot);
+  document.getElementById('device').addEventListener('change', e => {
+    selectDevice(devices.find(d => d.id === e.target.value) || null);
+    e.target.blur();   // a focused menu would take the computer keys
+    if (window.LumaHost && output && output.id === window.LumaHost.dawPort)
+      setStatus('Through the DAW: route this track\'s MIDI output to the Luma-mu, and the Luma-mu\'s MIDI input to this track for its replies.');
+    else
+      setStatus(output && !input ? 'This device has no input: reading, the library and the CPU report need its replies.' : '', !!(output && !input));
+  });
+  document.getElementById('readAll').addEventListener('click', readAll);
+  document.getElementById('sendAll').addEventListener('click', sendAll);
+  document.getElementById('save').addEventListener('click', () => {
+    send(L.msg.save());
+    setStatus(output ? 'The Luma-mu saved its settings.' : 'No device', !output);
+  });
+  document.getElementById('cpuOn').checked = false;   // always off on load: no polling unless asked
+  document.getElementById('cpuOn').addEventListener('change', e => setCpuMonitor(e.target.checked));
+
+  const pad = document.getElementById('pad');
+  pad.addEventListener('pointerdown', e => { e.preventDefault(); noteOn(padNote(), 'pad'); capture(pad, e); });
+  pad.addEventListener('pointerup', () => noteOff('pad'));
+  pad.addEventListener('pointercancel', () => noteOff('pad'));
+  velocityEl.addEventListener('input', () => { document.getElementById('velocityValue').textContent = velocityEl.value; });
+  const shift = d => {
+    const o = state.octave[state.tab] + d;
+    if (o < 0 || o > 7) return;
+    releaseAll();
+    state.octave[state.tab] = o;
+    buildKeys();
+    saveState();
+  };
+  document.getElementById('octDown').addEventListener('click', () => shift(-1));
+  document.getElementById('octUp').addEventListener('click', () => shift(1));
+
+  // Pitch bend springs back to the centre when released
+  const bend = document.getElementById('bend');
+  bend.addEventListener('input', () => send(L.msg.bend(engine().channel, +bend.value)));
+  const centre = () => { if (+bend.value !== 8192) { bend.value = 8192; send(L.msg.bend(engine().channel, 8192)); } };
+  bend.addEventListener('pointerup', centre);
+  bend.addEventListener('change', centre);
+  const mod = document.getElementById('mod');
+  mod.addEventListener('input', () => send(L.msg.cc(L.CH_BASS, L.CC_MOD, +mod.value)));
+  const sustain = document.getElementById('sustain');
+  sustain.addEventListener('click', () => {
+    const on = sustain.getAttribute('aria-pressed') !== 'true';
+    sustain.setAttribute('aria-pressed', on);
+    send(L.msg.cc(L.CH_BASS, L.CC_SUSTAIN, on ? 127 : 0));
+  });
+
+  showTab(state.tab);
+  initMidi();
+}
+init();
+</script>
+</body>
+</html>

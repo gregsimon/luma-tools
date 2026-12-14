@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Luma-Mu Advanced</title>
+<!-- The Luma Tools page's Advanced tab in Luma-Mu mode (luma1/index.html hosts it in an iframe) -->
+<link rel="stylesheet" href="../css/luma.css"><link rel="stylesheet" href="css/mu.css">
+<script src="js/frame_embed.js"></script>
+<script src="js/picorom.js"></script><script src="js/mu_advanced.js"></script>
+</head><body>
+<main id="advanced_page">
+
+<div class="section-heading">PicoROM Firmware</div>
+<div class="toolbar">
+  <div class="toolbar-group">
+    <button class="ctl-2" id="usb_boot_picorom" onclick="usbBootPicoROMClicked()">PicoROM FW Update Mode</button>
+    <span class="note">Restarts the PicoROM as the <b>RPI-RP2</b> drive, to copy a different firmware (.uf2) onto it.</span>
+  </div>
+</div>
+
+<div class="advanced-notes">
+  <p><b>Firmware files.</b> The .uf2 files for the PicoROM ROM, MIDI and DAC firmware are on GitHub:
+    <a id="mu_firmware_link" href="https://github.com/Deftaudio/Luma/tree/main/Luma-mu" target="_blank" rel="noopener">Luma-mu firmware updates</a>.</p>
+  <p>Firmware Update Mode is sent over the PicoROM's USB serial port, so it works
+    while the PicoROM runs the <b>original PicoROM firmware</b> or the <b>PicoROM MIDI firmware</b>. From either one you can
+    install any of the three.</p>
+  <p><b>The PicoROM DAC firmware can't be switched from here.</b> It is a USB audio device with no serial port, so this
+    button can't reach it. Put it in firmware update mode with the Luma-Mu's voice knob, right after power-on:</p>
+  <ol>
+    <li>Unplug the PicoROM's USB cable. Set the voice knob to <b>0</b> and turn on the Eurorack system.</li>
+    <li>Within <b>3 seconds</b>, turn the knob <b>0 → 7 → 0 → 7 → 5</b> and leave it on 5.</li>
+    <li>After a moment on 5, both LEDs light: the PicoROM is in firmware update mode. Plug the USB cable in, and the
+      RPI-RP2 drive appears.</li>
+  </ol>
+  <p>The USB cable must be unplugged when the rack powers on: USB keeps the PicoROM powered while the rack is off, so turning
+    the rack on is then not a power-on and the 3 seconds never start. Only the knob's turning points count, not the numbers
+    it passes on the way. If you don't copy a file, the next power-on starts the DAC firmware as before. DAC firmware from
+    before this gesture still needs the <b>USB</b> and <b>GND</b> pads next to the RP2040 jumpered while powering on.</p>
+</div>
+
+<p id="app_status" class="note" role="status" aria-live="polite">Ready.</p>
+</main>
+
+<dialog id="usb_boot_dialog" class="warning-dialog"><div class="section-heading">Put the PicoROM in Firmware Update Mode?</div>
+<p>The PicoROM stops working right away: the Luma-Mu has no sounds until new firmware is on it.</p>
+<p>It then shows up on this computer as a drive named <b>RPI-RP2</b>. Copy the firmware file (<b>.uf2</b>) you want onto it:
+the PicoROM ROM firmware, the PicoROM MIDI firmware or the PicoROM DAC firmware. It restarts by itself when the copy is done.</p>
+<p><b>The bank stored on the PicoROM may be lost</b> when you change its firmware. Save your bank first (Save Bank or Save ROM
+in the Sample Editor), and write it to the PicoROM again afterwards.</p>
+<p>Coming back from the DAC firmware takes a voice-knob sequence at power-on (see below the button).
+Unplugging the PicoROM before copying anything restarts it as it was.</p>
+<form method="dialog" class="toolbar-group"><button class="ctl-1" value="cancel" autofocus>Cancel</button><button class="red_button" value="boot">Enter FW Update Mode</button></form></dialog>
+</body></html>

@@ -30,6 +30,9 @@ function sendSysexToLuma(header) {
 }
 
 function onMIDIMessageReceived(event) {
+  // MIDI clock (F8) and Active Sensing (FE) come many times a second: not logged (the Pattern Editor's
+  // Sync follows the clock itself, luma_midisync.js). Start, Continue and Stop are.
+  if (event.data.length === 1 && (event.data[0] === 0xf8 || event.data[0] === 0xfe)) return;
   let str = formatMidiLogString(event);
   if (str != "") {
     const midi_log = de("midi_log");
@@ -100,6 +103,9 @@ function onMIDIMessageReceived(event) {
           luma_firmware_version = enc.decode(data.slice(1, 25));
           const fv = document.getElementById("firmware_version");
           if (fv) fv.innerHTML = luma_firmware_version;
+          // 0.951: longer pattern bank names, and renaming pattern banks
+          if (typeof ramUpdateNameField === "function") ramUpdateNameField();
+          if (typeof bankListRender === "function") bankListRender();
           break;
         case SX_SERIAL_NUMBER:
           luma_serial_number = enc.decode(data.slice(1, 25));
@@ -135,6 +141,10 @@ function onMIDIMessageReceived(event) {
       // Notify step sequencer
       if (typeof seqOnRamReceived === 'function')
         seqOnRamReceived(ram_dump, `Luma-1 ${ramBank === 255 ? "active RAM" : "bank " + String(ramBank).padStart(2, "0")}` + (ramName ? `: ${ramName}` : ""));
+    } else if (type == CMD_PARAM) {
+      if (typeof paramOnReply === 'function') paramOnReply(data);
+    } else if (type == CMD_BANK_LIST) {
+      if (typeof bankListOnReply === 'function') bankListOnReply(data);
     } else {
       console.log("unsupported Luma packet type=" + type);
     }
@@ -175,6 +185,8 @@ function refreshMidiDeviceList(event) {
       }
     });
   }
+  // The Pattern Editor's Sync menu lists the MIDI inputs too
+  if (typeof syncRefreshInputs === 'function') syncRefreshInputs();
 }
 
 function userChangedMIDIOutDevice(event) {
@@ -408,8 +420,26 @@ function readSampleFromDevice() {
 // for an SD bank it deletes the files in /RAMBANKS/NN/ and then opens the header's name field as
 // the FULL file path. An empty name writes nothing (the bank ends up empty), so the name must be
 // "/RAMBANKS/NN/NAME.BIN"; the field holds 23 characters, which leaves 6 for NAME.
+// Firmware 0.951: a name with no "/" is stored as /RAMBANKS/NN/<name> (characters FAT can't hold
+// become "_"), so the name can have 19 characters plus ".BIN". A name with "/" is still a full path.
 const RAM_NAME_CHARS = 6;
+const RAM_LONG_NAME_CHARS = 19;            // 23 - ".BIN"
+const RAM_LONG_NAMES_FIRMWARE = 0.951;
 let ramRequest = null;    // {bank, timer} while a read is waiting for the Luma-1's reply
+
+// The Luma-1's firmware as a number (0.951), or null before it has said (name utility type 0x02: "v0.951")
+function lumaFirmwareNumber() {
+  const m = String(typeof luma_firmware_version === "string" ? luma_firmware_version : "").match(/(\d+)\.(\d+)/);
+  return m ? parseFloat(`${m[1]}.${m[2]}`) : null;
+}
+// true / false, or null when the version isn't known yet
+function lumaFirmwareAtLeast(min) {
+  const v = lumaFirmwareNumber();
+  return v === null ? null : v >= min;
+}
+// Long pattern bank names only once the Luma-1 has said it has 0.951: the full-path form works on every version
+function ramLongNames() { return lumaFirmwareAtLeast(RAM_LONG_NAMES_FIRMWARE) === true; }
+function ramNameChars() { return ramLongNames() ? RAM_LONG_NAME_CHARS : RAM_NAME_CHARS; }
 
 function ramBankLabel(bank) {
   return bank === 255 ? "the active pattern RAM" : `pattern bank ${String(bank).padStart(2, "0")}`;
@@ -418,30 +448,42 @@ function ramStatus(msg, isErr) {
   if (typeof seqShowStatus === "function") seqShowStatus(msg, isErr);
   console.log(msg);
 }
-// The Name field (SD file name) shows only while an SD bank (00–99) is the target
+// The Name field (SD file name) shows only while an SD bank (00–99) is the target; it takes as many
+// characters as the Luma-1's firmware stores
 function ramUpdateNameField() {
   const f = de("ram_bank_name_field");
   if (f) f.style.display = ramSelectedBank() === 255 ? "none" : "";
+  const el = de("ram_bank_name");
+  if (el) {
+    el.maxLength = ramNameChars();
+    el.style.width = ramLongNames() ? "16em" : "";
+    if (el.value.length > el.maxLength) el.value = ramCleanStem(el.value);
+  }
 }
 function ramSelectedBank() {
   const rbId = de("ram_bankId");
   return rbId ? +rbId.value : 255;
 }
-// The name typed in the Pattern Editor, made safe for the SD card: A–Z 0–9 _ -, up to 6 characters
+// A name made safe for the SD card: upper case A–Z 0–9 _ - (and spaces, with long names), without .BIN
+function ramCleanStem(name) {
+  const allowed = ramLongNames() ? /[^A-Z0-9_ -]/g : /[^A-Z0-9_-]/g;
+  return String(name || "").toUpperCase().replace(/\.BIN$/, "").replace(allowed, "").trim().slice(0, ramNameChars()).trim();
+}
+// The name typed in the Pattern Editor, made safe for the SD card
 function ramFileStem(defaultStem = "PATTRN") {
   const el = de("ram_bank_name");
-  const stem = (el ? el.value : "").toUpperCase().replace(/\.BIN$/, "").replace(/[^A-Z0-9_-]/g, "").slice(0, RAM_NAME_CHARS);
-  return stem || defaultStem;
+  return ramCleanStem(el ? el.value : "") || defaultStem;
 }
 function ramSetNameField(name) {
   const el = de("ram_bank_name");
   if (!el || !name) return;
-  el.value = name.toUpperCase().replace(/\.BIN$/, "").replace(/[^A-Z0-9_-]/g, "").slice(0, RAM_NAME_CHARS);
+  el.value = ramCleanStem(name);
 }
 // The name / path that goes into the 24-byte header field (C string, 23 characters + NUL)
 function ramHeaderName(bank) {
   const stem = ramFileStem();
-  return bank === 255 ? stem : `/RAMBANKS/${String(bank).padStart(2, "0")}/${stem}.BIN`;
+  if (bank === 255) return stem;
+  return ramLongNames() ? `${stem}.BIN` : `/RAMBANKS/${String(bank).padStart(2, "0")}/${stem}.BIN`;
 }
 
 function readRAMfromDevice() {
@@ -489,6 +531,7 @@ function writeRAMToDevice() {
     ? "Patterns sent to the Luma-1's active RAM — its sequencer restarts with them"
     : `Patterns sent to ${ramBankLabel(bank)} on the SD card as ${name.split("/").pop()} — load it on the Luma-1 with MENU 02`);
   if (midiOut && typeof autosaveMarkClean === "function") autosaveMarkClean("ram"); // it's on the Luma now
+  return true; // sent (the Librarian's Luma-1 place updates its list)
 }
 
 function formatMidiLogString(event) {
@@ -519,6 +562,10 @@ function formatMidiLogString(event) {
   else if (midi_cmd == 0xb0)
     str += "CC controller=" + CCtoName(d[1]) + " value=" + d[2];
   else if (midi_cmd == 0xe0) str += "Pitch bend ";
+  else if (d[0] == 0xfa) str += "Start";
+  else if (d[0] == 0xfb) str += "Continue";
+  else if (d[0] == 0xfc) str += "Stop";
+  else if (d[0] == 0xf2) str += "Song Position " + ((d[2] << 7) | d[1]);
 
   return str;
 }

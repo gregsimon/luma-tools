@@ -1,0 +1,163 @@
+{
+  "manifest_version": "0.3",
+  "name": "luma-beats",
+  "display_name": "LumaTools Beats",
+  "version": "0.2.1",
+  "description": "Make Luma-1 drum machine beats and sounds in LumaTools by asking Claude.",
+  "long_description": "Lets Claude write patterns and chains, make drum sounds with the Drum Synth, load samples (your own folders or free Freesound.org sounds) and play them in LumaTools (https://luma.tools) open in your browser.\n\nAfter installing: open LumaTools, click **MCP Off** in its top bar so it reads **MCP On** (green when connected), then ask Claude for a beat, e.g. \"an electro beat at 120 BPM with a tom fill\".\n\nEverything happens in the page with the editor's own functions, so Undo, autosave and Save Patterns all work on it. New patterns go into empty slots unless you ask Claude to replace one. Only LumaTools pages (luma.tools or a copy on this computer) can connect.",
+  "author": {
+    "name": "LumaTools",
+    "url": "https://luma.tools"
+  },
+  "homepage": "https://luma.tools",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gregsimon/luma-tools.git"
+  },
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": [
+        "${__dirname}/server.mjs",
+        "--allow-file-pages",
+        "${user_config.allow_file_pages}",
+        "--backups",
+        "${user_config.backups_folder}",
+        "--folders",
+        "${user_config.sample_folders}"
+      ],
+      "env": {
+        "FREESOUND_API_KEY": "${user_config.freesound_api_key}"
+      }
+    }
+  },
+  "user_config": {
+    "sample_folders": {
+      "type": "directory",
+      "title": "Sample folders",
+      "description": "Folders with your own drum samples (WAV, AIFF, MP3, FLAC, OGG, M4A), for Claude to search and load. Only files inside them can be read. Optional.",
+      "multiple": true,
+      "required": false
+    },
+    "freesound_api_key": {
+      "type": "string",
+      "title": "Freesound API key",
+      "description": "Optional, for free samples from Freesound.org: make a free account there, then get a key at https://freesound.org/apiv2/apply.",
+      "sensitive": true,
+      "required": false
+    },
+    "backups_folder": {
+      "type": "directory",
+      "title": "Backups folder",
+      "description": "Where Claude saves a backup zip of your kit and patterns before replacing them. Default: Documents/LumaTools Backups.",
+      "required": false
+    },
+    "allow_file_pages": {
+      "type": "boolean",
+      "title": "Allow LumaTools opened from a file",
+      "description": "Only for a copy of LumaTools opened straight from disk (file://). Leave off for luma.tools or a local web server: when on, any web page in a sandboxed frame could also connect.",
+      "default": false,
+      "required": false
+    }
+  },
+  "tools": [
+    {
+      "name": "luma_status",
+      "description": "LumaTools status"
+    },
+    {
+      "name": "get_pattern",
+      "description": "Read a pattern"
+    },
+    {
+      "name": "set_pattern",
+      "description": "Write a pattern"
+    },
+    {
+      "name": "set_chain",
+      "description": "Set a chain"
+    },
+    {
+      "name": "play",
+      "description": "Play"
+    },
+    {
+      "name": "stop",
+      "description": "Stop"
+    },
+    {
+      "name": "set_playback",
+      "description": "Tempo and voice settings"
+    },
+    {
+      "name": "synth_info",
+      "description": "Drum Synth presets and controls"
+    },
+    {
+      "name": "make_sound",
+      "description": "Make a drum sound"
+    },
+    {
+      "name": "play_sound",
+      "description": "Play a kit sound"
+    },
+    {
+      "name": "backup",
+      "description": "Back up the kit and patterns"
+    },
+    {
+      "name": "new_pattern_bank",
+      "description": "New blank pattern bank"
+    },
+    {
+      "name": "list_sample_folders",
+      "description": "Sample folders on this computer"
+    },
+    {
+      "name": "search_local_samples",
+      "description": "Search sample folders on this computer"
+    },
+    {
+      "name": "find_samples",
+      "description": "Find free samples"
+    },
+    {
+      "name": "load_sample",
+      "description": "Load a free sample"
+    },
+    {
+      "name": "sample_credits",
+      "description": "Credits for downloaded samples"
+    },
+    {
+      "name": "send_patterns_to_luma1",
+      "description": "Send patterns to the Luma-1"
+    }
+  ],
+  "keywords": [
+    "luma-1",
+    "drum machine",
+    "beats",
+    "music",
+    "lumatools",
+    "sampler"
+  ],
+  "license": "BSD-2-Clause",
+  "privacy_policies": [
+    "https://luma.tools/luma1/policy.html",
+    "https://freesound.org/help/privacy/"
+  ],
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
+    "runtimes": {
+      "node": ">=18.0.0"
+    }
+  }
+}
